@@ -15,13 +15,9 @@ local function on_load()
     -- запуск процессов безопасен. RPC-поток только пишет файлы команд.
     local ok = paths.start()
     logger:info("daemon: " .. (ok and "started" or "launcher not found"))
-    -- Токена нет (или прошлый вход сорвался) — сразу открываем видимое окно
-    -- входа (из on_load: главный поток, процессы безопасны). Демон потом
-    -- подхватит появившийся tokens.json.
-    if not paths.root_tokens_path() or paths.login_state() then
-        local okWin = paths.open_login_window()
-        logger:info("login window: " .. (okWin and "opened" or "failed"))
-    end
+    -- Окно входа (если токена нет) открывает paths.start(): после извлечения
+    -- нод-части из .star, когда доступны login-window.js и node.exe из app\.
+    -- Здесь повторно не открываем, чтобы не получить два окна.
     millennium.ready()
 end
 

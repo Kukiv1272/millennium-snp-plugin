@@ -64,11 +64,30 @@ local function decode(body)
     return data
 end
 
--- ID плагина (папка plugins\<id>) из пути бэкенда и постоянная папка данных
--- <millennium>\data\<id> — там демон хранит tokens.json, чтобы он пережил
--- обновление .star (распакованная папка плагина пересоздаётся).
+-- Millennium 3.6+ передаёт имя плагина и путь бэкенда как ГЛОБАЛЬНЫЕ
+-- переменные Lua (MILLENNIUM_PLUGIN_SECRET_NAME / ..._BACKEND_ABSOLUTE),
+-- а не через окружение. os.getenv их не видит — раньше из-за этого ломались
+-- и токен, и лаунчер после установки из .star.
+local function plugin_name()
+    return MILLENNIUM_PLUGIN_SECRET_NAME or ""
+end
+
+local function backend_dir()
+    return MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE
+        or os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE")
+        or ""
+end
+
+local function install_path()
+    local ok, p = pcall(millennium.get_install_path)
+    if ok and p and p ~= "" then return (p:gsub("[/\\]+$", "")) end
+    return nil
+end
+
 local function plugin_id()
-    local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
+    local name = plugin_name()
+    if name ~= "" then return name end
+    local backend = backend_dir()
     if backend == "" then return nil end
     local p = backend:gsub("[/\\]+$", "")
     if p:lower():match("%.lua$") then
@@ -77,61 +96,202 @@ local function plugin_id()
     return p:match("([^/\\]+)[/\\]backend$")
 end
 
-local function data_tokens_path()
+-- Постоянная папка данных: <millennium>\data\<id>. Переживает обновление .star.
+-- В ней tokens.json и извлечённая из .star нод-часть (app\).
+local function data_dir()
     local id = plugin_id()
-    if not id then return nil end
-    local ok, install = pcall(millennium.get_install_path)
-    if not ok or not install or install == "" then return nil end
-    return (install:gsub("[/\\]+$", "")) .. "\\data\\" .. id .. "\\tokens.json"
+    local install = install_path()
+    if not id or not install then return nil end
+    return install .. "\\data\\" .. id
+end
+
+local function app_dir()
+    local base = data_dir()
+    return base and (base .. "\\app") or nil
+end
+
+local function data_tokens_path()
+    local base = data_dir()
+    if not base then return nil end
+    return base .. "\\tokens.json"
 end
 
 function M.root_tokens_path()
-    local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
-    if backend == "" then return nil end
-    local dir = backend
-    if dir:lower():match("main%.lua$") then
-        dir = dir:match("^(.-)[/\\][^/\\]+$") or dir
-    end
-    local parent = dir:match("^(.-)[/\\][^/\\]+$")
     local candidates = {}
     local data_path = data_tokens_path()
     if data_path then candidates[#candidates + 1] = data_path end
-    if parent then candidates[#candidates + 1] = parent .. "\\tokens.json" end
-    candidates[#candidates + 1] = dir .. "\\tokens.json"
+    local backend = backend_dir()
+    if backend ~= "" then
+        local dir = backend
+        if dir:lower():match("main%.lua$") then
+            dir = dir:match("^(.-)[/\\][^/\\]+$") or dir
+        end
+        local parent = dir:match("^(.-)[/\\][^/\\]+$")
+        if parent then candidates[#candidates + 1] = parent .. "\\tokens.json" end
+        candidates[#candidates + 1] = dir .. "\\tokens.json"
+    end
     for _, cand in ipairs(candidates) do
         if cand and exists(cand) then return cand end
     end
     return nil
 end
 
--- Путь к встроенному нод-скрипту и node.exe: <плагин>\scripts\... и
--- <плагин>\runtime\node.exe. Бэкенд знает свой путь через
--- MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE, так что копия бота и установленный
--- в системе Node для работы плагина не нужны.
+-- Путь к нод-скрипту и node.exe. Приоритет — извлечённая из .star папка app\.
+-- В dev-режиме (рядом с бэкендом есть scripts\) — каталог плагина.
 local function embedded_paths()
-    local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
+    local app = app_dir()
+    if app then
+        local s = app .. "\\scripts\\plugin-showcase.js"
+        if exists(s) then
+            local n = app .. "\\runtime\\node.exe"
+            return s, (exists(n) and n or nil)
+        end
+    end
+    local backend = backend_dir()
     if backend == "" then return nil, nil end
-    -- env может указывать на каталог бэкенда или на сам main.lua
     local dir = backend
     if dir:lower():match("main%.lua$") then
         dir = dir:match("^(.-)[/\\][^/\\]+$") or dir
     end
     local parent = dir:match("^(.-)[/\\][^/\\]+$")
     local roots = { parent, dir }
-    local script, node_exe
     for _, root in ipairs(roots) do
         if root then
             local s = root .. "\\scripts\\plugin-showcase.js"
             if exists(s) then
-                script = s
                 local n = root .. "\\runtime\\node.exe"
-                if exists(n) then node_exe = n end
-                break
+                return s, (exists(n) and n or nil)
             end
         end
     end
-    if script then return script, node_exe end
     return nil, nil
+end
+
+-- --- Извлечение нод-части из .star ------------------------------------------
+-- В .star лежат node_modules/, runtime/ (node.exe), scripts/, src/ как ресурсы;
+-- Millennium отдаёт их через millennium.assets.list/read/size. Пишем в app\,
+-- пропуская файлы, которые уже есть с тем же размером (быстро при обновлении).
+local function collect_assets()
+    local files = {}
+    local function walk(dir)
+        local ok, list = pcall(millennium.assets.list, dir)
+        if not ok or type(list) ~= "table" then return end
+        for _, name in ipairs(list) do
+            if name:sub(-1) == "/" then
+                local d = name:sub(1, -2)
+                walk(dir == "" and d or (dir .. "/" .. d))
+            else
+                files[#files + 1] = (dir == "" and name or (dir .. "/" .. name))
+            end
+        end
+    end
+    walk("")
+    return files
+end
+
+local function prune_dir(fs, app, sub, keep)
+    local root = app .. "\\" .. sub
+    local ok, entries = pcall(fs.list_recursive, root)
+    if not ok or type(entries) ~= "table" then return 0 end
+    local prefix = root .. "\\"
+    local removed = 0
+    for _, e in ipairs(entries) do
+        if e.is_file and e.path and e.path:sub(1, #prefix) == prefix then
+            local rel = sub .. "/" .. e.path:sub(#prefix + 1):gsub("\\", "/")
+            if not keep[rel] then
+                pcall(fs.remove, e.path)
+                removed = removed + 1
+            end
+        end
+    end
+    return removed
+end
+
+local function extract_assets(app)
+    local ok_fs, fs = pcall(require, "fs")
+    if not ok_fs or type(fs) ~= "table" then return false, "fs module missing" end
+    fs.create_directories(app)
+    local files = collect_assets()
+    if #files == 0 then return false, "no assets" end
+
+    -- node.exe едет частями < 64 МБ (жёсткий лимит распаковщика Millennium):
+    -- собираем список частей и склеиваем их в один runtime\node.exe.
+    local parts = {}
+    local part_names = {}
+    for _, name in ipairs(files) do
+        local num = name:match("^runtime/node%.exe%.part(%d+)$")
+        if num then
+            parts[#parts + 1] = { name = name, num = tonumber(num) }
+            part_names[name] = true
+        end
+    end
+    table.sort(parts, function(a, b) return a.num < b.num end)
+
+    local written, skipped, failed = 0, 0, 0
+    for _, name in ipairs(files) do
+        if not part_names[name] then
+            local dest = app .. "\\" .. name:gsub("/", "\\")
+            local want = millennium.assets.size(name)
+            local have = fs.file_size(dest)
+            if want and have and have == want then
+                skipped = skipped + 1
+            else
+                local parent = dest:match("^(.-)[/\\][^/\\]+$")
+                if parent then fs.create_directories(parent) end
+                local data = millennium.assets.read(name)
+                if type(data) == "string" then
+                    local f = io.open(dest, "wb")
+                    if f then
+                        f:write(data)
+                        f:close()
+                        written = written + 1
+                    else
+                        failed = failed + 1
+                    end
+                else
+                    failed = failed + 1
+                end
+            end
+        end
+    end
+
+    if #parts > 0 then
+        local dest = app .. "\\runtime\\node.exe"
+        local want = 0
+        for _, p in ipairs(parts) do want = want + (millennium.assets.size(p.name) or 0) end
+        local have = fs.file_size(dest)
+        if want > 0 and have and have == want then
+            skipped = skipped + 1
+        else
+            fs.create_directories(app .. "\\runtime")
+            local f = io.open(dest, "wb")
+            if f then
+                for _, p in ipairs(parts) do
+                    local data = millennium.assets.read(p.name)
+                    if type(data) == "string" then
+                        f:write(data)
+                    else
+                        failed = failed + 1
+                    end
+                end
+                f:close()
+                written = written + 1
+            else
+                failed = failed + 1
+            end
+        end
+    end
+
+    local keep = {}
+    for _, name in ipairs(files) do keep[name] = true end
+    local removed = 0
+    for _, sub in ipairs({ "scripts", "src" }) do
+        removed = removed + prune_dir(fs, app, sub, keep)
+    end
+    write_all(TEMP .. "\\snp-extract.log", string.format(
+        "%s total=%d parts=%d written=%d skipped=%d failed=%d removed=%d",
+        os.date("%H:%M:%S"), #files, #parts, written, skipped, failed, removed))
+    return (written + skipped) > 0, nil
 end
 
 -- Создаёт лаунчер, .cmd демона, VBS и PS1-стартер (только из on_load).
@@ -139,10 +299,11 @@ end
 -- Пути (node.exe и скрипт) с кириллицей нельзя передать через командную строку
 -- (LuaJIT шлёт UTF-8, PowerShell читает как ANSI). Поэтому пишем их в UTF-8
 -- JSON-файл, а PowerShell сам читает и записывает .cmd в OEM.
-local function ensure_launcher()
-    local embedded, embedded_node = embedded_paths()
-    if embedded then
-        write_all(TEMP .. "\\snp-paths.json", cjson.encode({ node = embedded_node, script = embedded }))
+local function ensure_launcher(script_path, node_exe, tokens_path)
+    if script_path then
+        write_all(TEMP .. "\\snp-paths.json", cjson.encode({
+            node = node_exe, script = script_path, tokens = tokens_path,
+        }))
     else
         os.remove(TEMP .. "\\snp-paths.json")
     end
@@ -151,13 +312,15 @@ local function ensure_launcher()
         "$c = Join-Path $env:TEMP 'snp_node.cmd';",
         "$d = Join-Path $env:TEMP 'snp_daemon.cmd';",
         "$q = [char]34;",
+        "$nl = [Environment]::NewLine;",
         "$log = Join-Path $env:TEMP 'snp-daemon.log';",
         "$pf = Join-Path $env:TEMP 'snp-paths.json';",
-        "$s = $null; $n = 'node';",
+        "$s = $null; $n = 'node'; $t = $null;",
         "if (Test-Path $pf) {",
         "  $j = Get-Content -Path $pf -Encoding UTF8 -Raw | ConvertFrom-Json;",
         "  if ($j.script -and (Test-Path $j.script)) { $s = $j.script }",
         "  if ($j.node -and (Test-Path $j.node)) { $n = $j.node }",
+        "  if ($j.tokens) { $t = $j.tokens }",
         "}",
         "if (-not $s) {",
         "  $roots = @((Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'Desktop'), $env:USERPROFILE);",
@@ -168,8 +331,10 @@ local function ensure_launcher()
         "if ($s) {",
         "  $cand = Join-Path (Split-Path $s) '..\\runtime\\node.exe';",
         "  if (Test-Path $cand) { $n = $cand }",
-        "  $one = '@echo off' + [Environment]::NewLine + 'set SNP_DAEMON=1' + [Environment]::NewLine + $q + $n + $q + ' ' + $q + $s + $q + ' %*';",
-        "  $dmn = '@echo off' + [Environment]::NewLine + 'set SNP_DAEMON=1' + [Environment]::NewLine + $q + $n + $q + ' ' + $q + $s + $q + ' daemon >> ' + $q + $log + $q + ' 2>&1';",
+        "  $envl = '';",
+        "  if ($t) { $envl = $nl + 'set ' + $q + 'SNP_TOKENS_FILE=' + $t + $q }",
+        "  $one = '@echo off' + $nl + 'set SNP_DAEMON=1' + $envl + $nl + $q + $n + $q + ' ' + $q + $s + $q + ' %*';",
+        "  $dmn = '@echo off' + $nl + 'set SNP_DAEMON=1' + $envl + $nl + $q + $n + $q + ' ' + $q + $s + $q + ' daemon >> ' + $q + $log + $q + ' 2>&1';",
         "  Set-Content -Path $c -Value $one -Encoding OEM;",
         "  Set-Content -Path $d -Value $dmn -Encoding OEM;",
         "}",
@@ -226,32 +391,80 @@ function M.login_state()
     return data
 end
 
--- --- Распаковка нод-части из .star ------------------------------------------
--- Всё (scripts/, src/, node_modules/) лежит внутри .star как ресурсы.
--- Millennium сам распаковывает star с бэкендом в plugins\<id>\ при установке,
--- поэтому здесь ничего распаковывать не нужно: embedded_script() ниже находит
--- scripts\plugin-showcase.js относительно бэкенда, а node_modules лежат рядом.
+-- Запуск демона. При первом запуске или после обновления .star сначала
+-- извлекаем нод-часть из ассетов в app\, затем запускаем node.exe уже из app\.
+local starting = false
 
-function M.start()
+local function do_extract_and_launch()
+    local app = app_dir()
+    if app and type(millennium.assets) == "table" then
+        local ok, err = pcall(extract_assets, app)
+        if not ok then
+            write_all(TEMP .. "\\snp-extract.log", "extract error: " .. tostring(err))
+        end
+    end
+
     local script_path, node_exe = embedded_paths()
     if script_path then
         write_all(TEMP .. "\\snp-paths.json", cjson.encode({ node = node_exe, script = script_path }))
         -- Идентификатор сборки: демон сверяет его каждую секунду и перезапускается,
         -- если код обновился (иначе после пересборки он вечно работает по-старому).
         local steamjs = script_path:match("^(.-)[/\\]scripts[/\\]") or ""
-        local build = (millennium.version() or "") .. ":" .. tostring(#(read_all(script_path) or ""))
-            .. ":" .. tostring(#(read_all(steamjs .. "\\src\\steam.js") or ""))
+        local okfs, fs = pcall(require, "fs")
+        local function mtime(p)
+            if okfs and fs then
+                local t = fs.last_write_time(p)
+                if t then return tostring(t) end
+            end
+            return ""
+        end
+        local steam_file = steamjs .. "\\src\\steam.js"
+        local build = tostring(#(read_all(script_path) or "")) .. ":" .. mtime(script_path)
+            .. ":" .. tostring(#(read_all(steam_file) or "")) .. ":" .. mtime(steam_file)
         write_all(TEMP .. "\\snp-build.txt", build)
     else
         os.remove(TEMP .. "\\snp-paths.json")
     end
-    if not ensure_launcher() then return false end
+    if not ensure_launcher(script_path, node_exe, data_tokens_path()) then return false end
     os.remove(QUIT_FILE)
     -- Свежий heartbeat: иначе демон при старте решит, что Steam закрыт,
     -- и начнёт чистить витрину.
     M.heartbeat()
     os.execute('powershell -NoProfile -ExecutionPolicy Bypass -File ' .. q(DAEMON_PS1))
+    -- Токена нет — открываем видимое окно входа (уже после извлечения, чтобы
+    -- был доступен login-window.js и node.exe из app\).
+    if not M.root_tokens_path() then
+        M.open_login_window()
+    end
     return true
+end
+
+function M.start()
+    if starting then return true end
+    -- Ассеты ещё не извлечены — распаковываем в корутине, чтобы не подвешивать
+    -- загрузку Steam; иначе запускаем сразу.
+    local need_extract = false
+    local app = app_dir()
+    if app and type(millennium.assets) == "table" then
+        local okfs, fs = pcall(require, "fs")
+        if okfs and fs then
+            need_extract = not (fs.is_file(app .. "\\scripts\\plugin-showcase.js")
+                and fs.is_file(app .. "\\runtime\\node.exe"))
+        end
+    end
+    if need_extract and type(millennium.start_coroutine) == "function" then
+        starting = true
+        local co = coroutine.create(function()
+            pcall(do_extract_and_launch)
+            starting = false
+        end)
+        if not pcall(millennium.start_coroutine, co) then
+            starting = false
+            return do_extract_and_launch()
+        end
+        return true
+    end
+    return do_extract_and_launch()
 end
 
 function M.stop()
@@ -269,13 +482,16 @@ function M.open_login_window()
     if not exists(login_js) then return false end
 
     local batch = TEMP .. "\\snp-login-window.cmd"
-    write_all(batch, table.concat({
+    local lines = {
         "@echo off",
         "chcp 65001 >nul",
         "title SNP - Vhod v Steam",
-        q(node) .. " " .. q(login_js),
-        "pause",
-    }, "\r\n"))
+    }
+    local tokens = data_tokens_path()
+    if tokens then lines[#lines + 1] = 'set "SNP_TOKENS_FILE=' .. tokens .. '"' end
+    lines[#lines + 1] = q(node) .. " " .. q(login_js)
+    lines[#lines + 1] = "pause"
+    write_all(batch, table.concat(lines, "\r\n"))
 
     write_all(TEMP .. "\\snp-login.vbs", table.concat({
         'Set sh = CreateObject("WScript.Shell")',

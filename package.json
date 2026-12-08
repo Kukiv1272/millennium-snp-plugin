@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "starlight watch",
+    "prebuild": "node scripts/split-node.mjs",
     "build": "starlight pack",
     "prepare": "starlight lsp"
   },

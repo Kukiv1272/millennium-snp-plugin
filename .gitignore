@@ -1,6 +1,7 @@
 node_modules/
 .millennium/
 runtime/
+vendor/
 *.star
 *.log
 tokens.json
