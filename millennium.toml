@@ -1,0 +1,32 @@
+[plugin]
+id = "com.kukiv1272.snp"
+name = "Steam Now Playing (prototype)"
+version = "0.4.0"
+author = "kukiv1272"
+description = "Prototype: shows the current last.fm track inside the Steam client."
+
+[assets]
+resources = ["resources/**/*"]
+
+[backend]
+entry = "backend/main.lua"
+sources = ["backend/**/*.lua"]
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "auto"
+
+[dev]
+auto_restart = true
+reload_steamui_when = "both"
+
+[inspect]
+depth = 4
+colors = true
+
+[logger]
+padding = 0
+backend_prefix = "SNP/BCK"
+frontend_prefix = "SNP/FRT"

@@ -1,0 +1,190 @@
+-- Мост к нод-демону бота (scripts\plugin-showcase.js daemon).
+--
+-- Почему так: LuaJIT-бэкенд Millennium падает при сетевых вызовах и запуске
+-- процессов из RPC-потока (мы это наблюдали: heartbeat обрывался ровно после
+-- первого tick с http). Поэтому ЛЮБАЯ работа — сеть, Steam, кеш — живёт в
+-- нод-демоне, а RPC только пишет конфиг и читает готовые JSON-файлы.
+local cjson = require("json")
+
+local M = {}
+
+local TEMP = os.getenv("TEMP") or "."
+local LAUNCHER = TEMP .. "\\snp_node.cmd"
+local DAEMON_CMD = TEMP .. "\\snp_daemon.cmd"
+local DAEMON_VBS = TEMP .. "\\snp_daemon.vbs"
+local DAEMON_PS1 = TEMP .. "\\snp_daemon.ps1"
+local CMD_FILE = TEMP .. "\\snp-cmd.json"
+local CMD_TMP = TEMP .. "\\snp-cmd.tmp"
+local CONFIG_FILE = TEMP .. "\\snp-config.json"
+local NOWPLAYING_FILE = TEMP .. "\\snp-nowplaying.json"
+local QUIT_FILE = TEMP .. "\\snp-daemon.quit"
+local BEAT_FILE = TEMP .. "\\snp-daemon.beat"
+local SIZE_FILE = TEMP .. "\\snp-size.json"
+local STATE_FILE = TEMP .. "\\snp-state.json"
+local PLUGIN_BEAT = TEMP .. "\\snp-plugin.beat"
+
+local seq = 0
+math.randomseed(os.time())
+
+local function q(s)
+    return '"' .. tostring(s) .. '"'
+end
+
+local function exists(path)
+    local f = io.open(path, "r")
+    if f then
+        f:close()
+        return true
+    end
+    return false
+end
+
+local function read_all(path)
+    local f = io.open(path, "r")
+    if not f then return nil end
+    local body = f:read("*a")
+    f:close()
+    return body
+end
+
+local function write_all(path, body)
+    local f = io.open(path, "wb")
+    if not f then return false end
+    f:write(body)
+    f:close()
+    return true
+end
+
+local function decode(body)
+    if not body or body == "" then return nil end
+    local ok, data = pcall(cjson.decode, body)
+    if not ok or type(data) ~= "table" then return nil end
+    return data
+end
+
+-- Создаёт лаунчер, .cmd демона, VBS и PS1-стартер (только из on_load).
+local function ensure_launcher()
+    local script = table.concat({
+        "$c = Join-Path $env:TEMP 'snp_node.cmd';",
+        "$d = Join-Path $env:TEMP 'snp_daemon.cmd';",
+        "$q = [char]34;",
+        "$log = Join-Path $env:TEMP 'snp-daemon.log';",
+        "$roots = @((Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'Desktop'), $env:USERPROFILE);",
+        "$s = Get-ChildItem -Path $roots -Depth 4 -Recurse -Filter plugin-showcase.js -ErrorAction SilentlyContinue | Select-Object -First 1;",
+        "if ($s) {",
+        "  $one = '@echo off' + [Environment]::NewLine + 'node ' + $q + $s.FullName + $q + ' %*';",
+        "  Set-Content -Path $c -Value $one -Encoding OEM;",
+        "  $dmn = '@echo off' + [Environment]::NewLine + 'node ' + $q + $s.FullName + $q + ' daemon >> ' + $q + $log + $q + ' 2>&1';",
+        "  Set-Content -Path $d -Value $dmn -Encoding OEM;",
+        "}",
+    }, " ")
+    local p = io.popen('powershell -NoProfile -ExecutionPolicy Bypass -Command "' .. script .. '" 2>&1')
+    if p then
+        p:read("*a")
+        p:close()
+    end
+    if not exists(LAUNCHER) then return false end
+
+    local vbs = table.concat({
+        'Set sh = CreateObject("WScript.Shell")',
+        'sh.Run "cmd /c " & Chr(34) & "' .. DAEMON_CMD .. '" & Chr(34), 0, False',
+    }, "\r\n") .. "\r\n"
+    write_all(DAEMON_VBS, vbs)
+
+    local ps1 = "$q = [char]34"
+        .. "\r\n"
+        .. "$cmd = 'wscript //nologo ' + $q + $env:TEMP + '\\snp_daemon.vbs' + $q"
+        .. "\r\n"
+        .. "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd } | Out-Null"
+        .. "\r\n"
+    write_all(DAEMON_PS1, ps1)
+    return true
+end
+
+local function queue(cmd, params)
+    seq = seq + 1
+    local id = tostring(os.time()) .. "-" .. tostring(seq) .. "-" .. tostring(math.random(1000, 9999))
+    local ok = write_all(CMD_TMP, cjson.encode({ id = id, cmd = cmd, params = params or {} }))
+    if not ok then return false, "cannot write command file" end
+    os.remove(CMD_FILE)
+    if not os.rename(CMD_TMP, CMD_FILE) then
+        if not write_all(CMD_FILE, read_all(CMD_TMP) or "") then
+            return false, "cannot publish command"
+        end
+    end
+    return true, id
+end
+
+function M.daemon_alive()
+    local last = tonumber(read_all(BEAT_FILE) or "")
+    if not last then return false end
+    return (os.time() * 1000 - last) < 20000
+end
+
+function M.start()
+    if not ensure_launcher() then return false end
+    os.remove(QUIT_FILE)
+    -- Свежий heartbeat: иначе демон при старте решит, что Steam закрыт,
+    -- и начнёт чистить витрину.
+    M.heartbeat()
+    os.execute('powershell -NoProfile -ExecutionPolicy Bypass -File ' .. q(DAEMON_PS1))
+    return true
+end
+
+function M.stop()
+    write_all(QUIT_FILE, "1")
+end
+
+-- Конфиг для демона: ники, прокси и настройки витрины.
+function M.write_config(cfg)
+    return write_all(CONFIG_FILE, cjson.encode(cfg))
+end
+
+-- Готовый результат опроса, который пишет демон.
+function M.now_playing()
+    return decode(read_all(NOWPLAYING_FILE))
+end
+
+-- Отметка «плагин жив»: демон по ней понимает, что Steam ещё открыт.
+function M.heartbeat()
+    write_all(PLUGIN_BEAT, tostring(os.time() * 1000))
+end
+
+function M.cache_size()
+    local data = decode(read_all(SIZE_FILE))
+    if not data then return 0, 0 end
+    return tonumber(data.bytes) or 0, tonumber(data.files) or 0
+end
+
+function M.state()
+    return decode(read_all(STATE_FILE))
+end
+
+function M.queue(cmd, params)
+    return queue(cmd, params)
+end
+
+-- track: {artist,title,album,coverUrl}; opts: {type,stretch,slot,dedup,force}
+function M.upload(track, opts)
+    return queue("upload", {
+        artist = track.artist or "",
+        title = track.title or "",
+        album = track.album or "",
+        cover = track.coverUrl or "",
+        type = tonumber(opts.type) or 22,
+        stretch = opts.stretch or "wide",
+        slot = tonumber(opts.slot) or 0,
+        dedup = opts.dedup or "album",
+        force = opts.force and true or false,
+    })
+end
+
+function M.cleanup()
+    return queue("cleanup", {})
+end
+
+function M.clear_cache()
+    return queue("clear-cache", {})
+end
+
+return M
