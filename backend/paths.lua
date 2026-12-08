@@ -6,6 +6,7 @@
 -- нод-демоне, а RPC только пишет конфиг и читает готовые JSON-файлы.
 local cjson = require("json")
 local logger = require("logger")
+local millennium = require("millennium")
 
 local M = {}
 
@@ -26,24 +27,6 @@ local PLUGIN_BEAT = TEMP .. "\\snp-plugin.beat"
 
 local seq = 0
 math.randomseed(os.time())
-
-function M.root_tokens_path()
-    local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
-    if backend == "" then return nil end
-    local dir = backend
-    if dir:lower():match("main%.lua$") then
-        dir = dir:match("^(.-)[/\\][^/\\]+$") or dir
-    end
-    local parent = dir:match("^(.-)[/\\][^/\\]+$")
-    local candidates = {
-        parent and (parent .. "\\tokens.json") or nil,
-        dir .. "\\tokens.json",
-    }
-    for _, cand in ipairs(candidates) do
-        if cand and exists(cand) then return cand end
-    end
-    return nil
-end
 
 local function q(s)
     return '"' .. tostring(s) .. '"'
@@ -79,6 +62,46 @@ local function decode(body)
     local ok, data = pcall(cjson.decode, body)
     if not ok or type(data) ~= "table" then return nil end
     return data
+end
+
+-- ID плагина (папка plugins\<id>) из пути бэкенда и постоянная папка данных
+-- <millennium>\data\<id> — там демон хранит tokens.json, чтобы он пережил
+-- обновление .star (распакованная папка плагина пересоздаётся).
+local function plugin_id()
+    local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
+    if backend == "" then return nil end
+    local p = backend:gsub("[/\\]+$", "")
+    if p:lower():match("%.lua$") then
+        p = p:match("^(.-)[/\\][^/\\]+$") or p
+    end
+    return p:match("([^/\\]+)[/\\]backend$")
+end
+
+local function data_tokens_path()
+    local id = plugin_id()
+    if not id then return nil end
+    local ok, install = pcall(millennium.get_install_path)
+    if not ok or not install or install == "" then return nil end
+    return (install:gsub("[/\\]+$", "")) .. "\\data\\" .. id .. "\\tokens.json"
+end
+
+function M.root_tokens_path()
+    local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
+    if backend == "" then return nil end
+    local dir = backend
+    if dir:lower():match("main%.lua$") then
+        dir = dir:match("^(.-)[/\\][^/\\]+$") or dir
+    end
+    local parent = dir:match("^(.-)[/\\][^/\\]+$")
+    local candidates = {}
+    local data_path = data_tokens_path()
+    if data_path then candidates[#candidates + 1] = data_path end
+    if parent then candidates[#candidates + 1] = parent .. "\\tokens.json" end
+    candidates[#candidates + 1] = dir .. "\\tokens.json"
+    for _, cand in ipairs(candidates) do
+        if cand and exists(cand) then return cand end
+    end
+    return nil
 end
 
 -- Путь к встроенному нод-скрипту и node.exe: <плагин>\scripts\... и

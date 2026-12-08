@@ -15,9 +15,23 @@ const client = new SteamUser();
 const community = new SteamCommunity();
 export { client, community, BUILTIN_REFRESH_TOKEN };
 
-const TOKENS_FILE = process.env.SNP_TOKENS_FILE
-  ? path.resolve(process.env.SNP_TOKENS_FILE)
-  : new URL("../tokens.json", import.meta.url);
+// Токен храним в постоянной папке данных Millennium: <millennium>\data\<id>\
+// tokens.json. При обновлении .star распакованная папка плагина пересоздаётся,
+// и токен из неё пропал бы. При запуске из репозитория (dev) — рядом со src.
+const __srcDir = path.dirname(fileURLToPath(import.meta.url));
+const __pluginDir = path.dirname(__srcDir);
+const LEGACY_TOKENS_FILE = path.join(__pluginDir, "tokens.json");
+
+function resolveTokensFile() {
+  if (process.env.SNP_TOKENS_FILE) return path.resolve(process.env.SNP_TOKENS_FILE);
+  const pluginsDir = path.dirname(__pluginDir);
+  if (path.basename(pluginsDir).toLowerCase() === "plugins") {
+    return path.join(path.dirname(pluginsDir), "data", path.basename(__pluginDir), "tokens.json");
+  }
+  return LEGACY_TOKENS_FILE;
+}
+
+const TOKENS_FILE = resolveTokensFile();
 
 let webSessionReady = null;
 
@@ -27,13 +41,29 @@ const BUILTIN_REFRESH_TOKEN = "";
 
 function loadSavedToken() {
   try {
+    introduceLegacyToken();
     const data = JSON.parse(fs.readFileSync(TOKENS_FILE, "utf8"));
     if (data.refreshToken) return data.refreshToken;
   } catch {}
   return BUILTIN_REFRESH_TOKEN || null;
 }
 
+// Старый токен лежал рядом со скриптом — переносим в постоянную папку, чтобы
+// после установки из .star не логиниться заново.
+function introduceLegacyToken() {
+  if (TOKENS_FILE === LEGACY_TOKENS_FILE) return;
+  if (fs.existsSync(TOKENS_FILE) || !fs.existsSync(LEGACY_TOKENS_FILE)) return;
+  try {
+    fs.mkdirSync(path.dirname(TOKENS_FILE), { recursive: true });
+    fs.copyFileSync(LEGACY_TOKENS_FILE, TOKENS_FILE);
+    console.log("[steam] токен перенесён в папку данных плагина");
+  } catch {}
+}
+
 function saveToken(token) {
+  try {
+    fs.mkdirSync(path.dirname(TOKENS_FILE), { recursive: true });
+  } catch {}
   fs.writeFileSync(
     TOKENS_FILE,
     JSON.stringify({ refreshToken: token, savedAt: new Date().toISOString() }, null, 2)
