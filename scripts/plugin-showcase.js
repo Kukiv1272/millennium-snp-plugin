@@ -58,6 +58,7 @@ function canUseDir(dir) {
 // Вызывать до первого import("../src/card.js"): тот читает SNP_CACHE_DIR один раз.
 function applyCacheConfig() {
   const cfg = readJsonQuiet(path.join(os.tmpdir(), "snp-config.json")) || {};
+  if (cfg.tokens_path) process.env.SNP_TOKENS_FILE = cfg.tokens_path;
   const desired = process.env.SNP_CACHE_DIR_OVERRIDE || cfg.cache_dir || path.join(ROOT, "cache");
   if (desired !== CACHE_ROOT && !canUseDir(desired)) {
     console.log(`[cache] нельзя писать в ${desired}, остаюсь в ${CACHE_ROOT}`);

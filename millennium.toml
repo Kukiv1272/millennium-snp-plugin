@@ -6,7 +6,7 @@ author = "kukiv1272"
 description = "Prototype: shows the current last.fm track inside the Steam client."
 
 [assets]
-resources = ["resources/**/*"]
+resources = ["resources/**/*", "scripts/**/*", "src/**/*", "node_modules/**/*"]
 
 [backend]
 entry = "backend/main.lua"

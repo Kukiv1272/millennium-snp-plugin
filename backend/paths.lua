@@ -1,10 +1,11 @@
--- Мост к нод-демону бота (scripts\plugin-showcase.js daemon).
+-- Мост к нод-демону (scripts\plugin-showcase.js daemon).
 --
 -- Почему так: LuaJIT-бэкенд Millennium падает при сетевых вызовах и запуске
 -- процессов из RPC-потока (мы это наблюдали: heartbeat обрывался ровно после
 -- первого tick с http). Поэтому ЛЮБАЯ работа — сеть, Steam, кеш — живёт в
 -- нод-демоне, а RPC только пишет конфиг и читает готовые JSON-файлы.
 local cjson = require("json")
+local logger = require("logger")
 
 local M = {}
 
@@ -25,6 +26,24 @@ local PLUGIN_BEAT = TEMP .. "\\snp-plugin.beat"
 
 local seq = 0
 math.randomseed(os.time())
+
+function M.root_tokens_path()
+    local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
+    if backend == "" then return nil end
+    local dir = backend
+    if dir:lower():match("main%.lua$") then
+        dir = dir:match("^(.-)[/\\][^/\\]+$") or dir
+    end
+    local parent = dir:match("^(.-)[/\\][^/\\]+$")
+    local candidates = {
+        parent and (parent .. "\\tokens.json") or nil,
+        dir .. "\\tokens.json",
+    }
+    for _, cand in ipairs(candidates) do
+        if cand and exists(cand) then return cand end
+    end
+    return nil
+end
 
 local function q(s)
     return '"' .. tostring(s) .. '"'
@@ -162,7 +181,19 @@ function M.daemon_alive()
     return (os.time() * 1000 - last) < 20000
 end
 
+-- --- Распаковка нод-части из .star ------------------------------------------
+-- Всё (scripts/, src/, node_modules/) лежит внутри .star как ресурсы.
+-- Millennium сам распаковывает star с бэкендом в plugins\<id>\ при установке,
+-- поэтому здесь ничего распаковывать не нужно: embedded_script() ниже находит
+-- scripts\plugin-showcase.js относительно бэкенда, а node_modules лежат рядом.
+
 function M.start()
+    local script_path = embedded_script()
+    if script_path then
+        write_all(TEMP .. "\\snp-script-path.txt", script_path)
+    else
+        os.remove(TEMP .. "\\snp-script-path.txt")
+    end
     if not ensure_launcher() then return false end
     os.remove(QUIT_FILE)
     -- Свежий heartbeat: иначе демон при старте решит, что Steam закрыт,

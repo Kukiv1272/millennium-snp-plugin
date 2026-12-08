@@ -5,6 +5,7 @@ import { EAuthTokenPlatformType, LoginSession } from "steam-session";
 import { config } from "./config.js";
 import { t } from "./i18n.js";
 import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline/promises";
 import { spawn } from "node:child_process";
 
@@ -12,7 +13,9 @@ const client = new SteamUser();
 const community = new SteamCommunity();
 export { client, community };
 
-const TOKENS_FILE = new URL("../tokens.json", import.meta.url);
+const TOKENS_FILE = process.env.SNP_TOKENS_FILE
+  ? path.resolve(process.env.SNP_TOKENS_FILE)
+  : new URL("../tokens.json", import.meta.url);
 
 let webSessionReady = null;
 
