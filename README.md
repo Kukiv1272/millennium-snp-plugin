@@ -1,7 +1,8 @@
 # Millennium-плагин: Steam Now Playing
 
-Перенос `steam-now-playing` в плагин Millennium. Папка лежит **вне** репозитория
-бота, в git ничего не попадает.
+Плагин Millennium: показывает текущий трек (stats.fm / last.fm) на витрине
+профиля Steam и в статусе «Играет в …». Самодостаточный проект — нод-скрипт
+встроен сюда (`scripts/` + `src/`), отдельная копия бота не нужна.
 
 ## Что умеет
 
@@ -13,10 +14,10 @@
   настройки — тип витрины (избранная иллюстрация / витрина иллюстраций),
   ориентация (горизонтально/вертикально/обычная), номер слота, дедупликация
   (по альбому / по треку), тумблер «чистить при закрытии Steam».
-- **Заливка** выполняется отдельным нод-скриптом бота
-  (`steam-now-playing/scripts/plugin-showcase.js`), который вызывается
-  плагином по необходимости: при смене трека/альбома, по кнопке «Залить
-  сейчас» или для очистки артов.
+- **Пауза**: на паузе/остановке витрина очищается, в настройках показывается
+  «Пауза» с последним треком. При возобновлении карточка заливается заново.
+- **Заливка** выполняется встроенным нод-скриптом (`scripts/plugin-showcase.js`):
+  при смене трека/альбома, по кнопке «Залить сейчас» или для очистки артов.
 - **Статус «Играет в …»** (`gamesPlayed`) ставится из того же нод-демона:
   он держит постоянную Steam-сессию и меняет текст при смене трека, снимает
   при остановке музыки. Шаблон — `STATUS_TEMPLATE` или «Слушаю {title} • {artist}».
@@ -32,43 +33,61 @@
   очистки с подтверждением (второе нажатие в течение 3 секунд). Лежит в
   `<millennium>\cache\snp` — путь считает сам Millennium (`get_install_path`),
   поэтому он не зависит от места установки Steam и Millennium.
-- **Auth**: не нужен — скрипт использует сохранённый `tokens.json` бота.
 
-## Нод-скрипт
+## Архитектура
 
-`steam-now-playing/scripts/plugin-showcase.js`:
+Сеть и Steam-сессия живут в **нод-демоне**, а не в Lua: LuaJIT-бэкенд
+Millennium падает при сетевых вызовах и запуске процессов из RPC-потока.
+Lua только пишет/читает файлы-команды в `%TEMP%`:
 
-```sh
-node scripts/plugin-showcase.js upload --json <utf8.json>   # залить карточку
-node scripts/plugin-showcase.js cleanup                     # удалить арты бота
-node scripts/plugin-showcase.js cache-size                  # {"files":N,"bytes":M}
-node scripts/plugin-showcase.js clear-cache                 # очистить cache/cards
-node scripts/plugin-showcase.js state                       # последняя операция
-```
+| Файл | Назначение |
+| --- | --- |
+| `snp-cmd.json` | очередь команд (upload / cleanup / status / …) |
+| `snp-config.json` | настройки: ники, путь кеша, витрина |
+| `snp-nowplaying.json` | текущий трек для UI |
+| `snp-state.json` | результат последней операции |
+| `snp-size.json` | размер кеша |
+| `snp-daemon.beat` / `snp-plugin.beat` | heartbeat демона и плагина |
 
-`--json` принимает `{artist,title,album,cover,type,stretch,slot,dedup,force}`.
-Кириллица передаётся файлом, потому что Lua на Windows работает с ANSI.
-
-## Как плагин вызывает скрипт
-
-1. PowerShell один раз находит `plugin-showcase.js` и пишет лаунчер
-   `%TEMP%\snp_node.cmd` в кодировке OEM (cmd читает её корректно, даже если
-   путь содержит кириллицу).
-2. Lua дёргает лаунчер: синхронно (`io.popen`) для состояния/кеша и в фоне
-   (`start /b`) для заливки и очистки.
-3. Фоновые логи: `%TEMP%\snp-plugin.log`, состояние:
-   `steam-now-playing/cache/plugin-state.json`.
-
-## Сборка
+## Установка
 
 ```sh
-npm install          # или bun install
+npm install          # ставит зависимости и Lua-языковой сервер
 npx starlight pack   # соберёт и поставит плагин (output_path=auto)
 npx starlight watch  # dev-режим с HMR
 ```
 
 После изменения фронтенда перезагрузи Steam UI. Включение: Steam → Настройки →
 Millennium → Plugins → Steam Now Playing.
+
+**Токены Steam**: плагин использует свой `tokens.json` в корне проекта
+(в git не попадает). Проще всего один раз залогиниться ботому
+[steam-now-playing](https://github.com/Kukiv1272/steam-now-playing) и
+скопировать его `tokens.json` сюда. Без токена демон не сможет логиниться.
+
+## Нод-скрипт
+
+```sh
+node scripts/plugin-showcase.js upload --json <utf8.json>   # залить карточку
+node scripts/plugin-showcase.js cleanup                     # удалить арты бота
+node scripts/plugin-showcase.js cache-size                  # {"files":N,"bytes":M}
+node scripts/plugin-showcase.js clear-cache                 # очистить кеш
+node scripts/plugin-showcase.js state                       # последняя операция
+```
+
+`--json` принимает `{artist,title,album,cover,type,stretch,slot,dedup,force}`.
+Кириллица передаётся файлом, потому что Lua на Windows работает с ANSI.
+
+## Как плагин запускает демон
+
+1. Lua берёт путь к `scripts/plugin-showcase.js` из переменной
+   `MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE` ( путь плагина знает Millennium)
+   и пишет его в UTF-8-файл `%TEMP%\snp-script-path.txt` — кириллицу нельзя
+   передать через командную строку.
+2. PowerShell читает путь и пишет лаунчер `%TEMP%\snp_node.cmd` в кодировке OEM
+   (cmd читает её корректно, даже если путь содержит кириллицу).
+3. Демон запускается скрыто через WMI (`Win32_Process Create`) — процесс живёт
+   вне дерева Steam и переживает перезагрузку плагина.
 
 ## Важное ограничение
 

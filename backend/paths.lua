@@ -62,15 +62,56 @@ local function decode(body)
     return data
 end
 
+-- Путь к встроенному нод-скрипту: <плагин>\scripts\plugin-showcase.js.
+-- Бэкенд знает свой путь через MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE,
+-- так что копия бота для работы плагина больше не нужна.
+local function embedded_script()
+    local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
+    if backend == "" then return nil end
+    -- env может указывать на каталог бэкенда или на сам main.lua
+    local dir = backend
+    if dir:lower():match("main%.lua$") then
+        dir = dir:match("^(.-)[/\\][^/\\]+$") or dir
+    end
+    local parent = dir:match("^(.-)[/\\][^/\\]+$")
+    local candidates = {
+        parent and (parent .. "\\scripts\\plugin-showcase.js") or nil,
+        dir .. "\\scripts\\plugin-showcase.js",
+    }
+    for _, cand in ipairs(candidates) do
+        if cand and exists(cand) then return cand end
+    end
+    return nil
+end
+
 -- Создаёт лаунчер, .cmd демона, VBS и PS1-стартер (только из on_load).
+--
+-- Путь к скрипту с кириллицей нельзя передать через командную строку
+-- (LuaJIT шлёт UTF-8, PowerShell читает как ANSI). Поэтому путь кладём в
+-- UTF-8-файл, а PowerShell сам его прочитает и запишет .cmd в OEM.
 local function ensure_launcher()
+    local embedded = embedded_script()
+    if embedded then
+        write_all(TEMP .. "\\snp-script-path.txt", embedded)
+    else
+        os.remove(TEMP .. "\\snp-script-path.txt")
+    end
+
     local script = table.concat({
         "$c = Join-Path $env:TEMP 'snp_node.cmd';",
         "$d = Join-Path $env:TEMP 'snp_daemon.cmd';",
         "$q = [char]34;",
         "$log = Join-Path $env:TEMP 'snp-daemon.log';",
-        "$roots = @((Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'Desktop'), $env:USERPROFILE);",
-        "$s = Get-ChildItem -Path $roots -Depth 4 -Recurse -Filter plugin-showcase.js -ErrorAction SilentlyContinue | Select-Object -First 1;",
+        "$pf = Join-Path $env:TEMP 'snp-script-path.txt';",
+        "$s = $null;",
+        "if (Test-Path $pf) {",
+        "  $sp = (Get-Content -Path $pf -Encoding UTF8 -Raw);",
+        "  if ($sp -and (Test-Path $sp.Trim())) { $s = New-Object PSObject -Property @{ FullName = $sp.Trim() } }",
+        "}",
+        "if (-not $s) {",
+        "  $roots = @((Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'Desktop'), $env:USERPROFILE);",
+        "  $s = Get-ChildItem -Path $roots -Depth 4 -Recurse -Filter plugin-showcase.js -ErrorAction SilentlyContinue | Select-Object -First 1;",
+        "}",
         "if ($s) {",
         "  $one = '@echo off' + [Environment]::NewLine + 'node ' + $q + $s.FullName + $q + ' %*';",
         "  Set-Content -Path $c -Value $one -Encoding OEM;",

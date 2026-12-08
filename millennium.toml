@@ -1,7 +1,7 @@
 [plugin]
 id = "com.kukiv1272.snp"
 name = "Steam Now Playing (prototype)"
-version = "0.4.0"
+version = "0.5.0"
 author = "kukiv1272"
 description = "Prototype: shows the current last.fm track inside the Steam client."
 

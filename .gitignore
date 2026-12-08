@@ -2,3 +2,7 @@ node_modules/
 .millennium/
 *.star
 *.log
+tokens.json
+.env
+cache/
+.millennium/lsp/
