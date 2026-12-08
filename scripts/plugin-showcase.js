@@ -430,10 +430,10 @@ async function pollOnce() {
 }
 
 async function withSteam(fn) {
-  if (!fs.existsSync(TOKENS_FILE)) {
-    throw new Error("tokens.json не найден: сначала залогинься через бот (start-bot.bat)");
-  }
   const mod = await ensureSession();
+  if (!fs.existsSync(TOKENS_FILE) && !mod.BUILTIN_REFRESH_TOKEN) {
+    throw new Error("tokens.json не найден: положи его в папку плагина или вшей токен в src/steam.js");
+  }
 
   try {
     return await fn(mod.community);

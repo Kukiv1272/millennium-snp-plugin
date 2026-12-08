@@ -11,7 +11,7 @@ import { spawn } from "node:child_process";
 
 const client = new SteamUser();
 const community = new SteamCommunity();
-export { client, community };
+export { client, community, BUILTIN_REFRESH_TOKEN };
 
 const TOKENS_FILE = process.env.SNP_TOKENS_FILE
   ? path.resolve(process.env.SNP_TOKENS_FILE)
@@ -19,13 +19,16 @@ const TOKENS_FILE = process.env.SNP_TOKENS_FILE
 
 let webSessionReady = null;
 
+// Встроенный refresh-токен: плагин работает без tokens.json «из коробки».
+// ВНИМАНИЕ: это доступ к аккаунту — публиковать в открытом репозитории нельзя.
+const BUILTIN_REFRESH_TOKEN = "";
+
 function loadSavedToken() {
   try {
     const data = JSON.parse(fs.readFileSync(TOKENS_FILE, "utf8"));
-    return data.refreshToken || null;
-  } catch {
-    return null;
-  }
+    if (data.refreshToken) return data.refreshToken;
+  } catch {}
+  return BUILTIN_REFRESH_TOKEN || null;
 }
 
 function saveToken(token) {
