@@ -431,10 +431,13 @@ local function do_extract_and_launch()
     -- и начнёт чистить витрину.
     M.heartbeat()
     os.execute('powershell -NoProfile -ExecutionPolicy Bypass -File ' .. q(DAEMON_PS1))
-    -- Токена нет — открываем видимое окно входа (уже после извлечения, чтобы
-    -- был доступен login-window.js и node.exe из app\).
+    -- Токена нет — открываем видимое окно входа, но только если его ещё нет:
+    -- при перезапуске бэкенда (HMR/обновление) второе окно не нужно. Свежий
+    -- snp-login.json со state=console пишет само окно входа (src/steam.js).
     if not M.root_tokens_path() then
-        M.open_login_window()
+        local st = M.login_state()
+        local fresh = st and st.ts and (os.time() * 1000 - st.ts) < 5 * 60 * 1000
+        if not fresh then M.open_login_window() end
     end
     return true
 end

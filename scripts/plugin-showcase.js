@@ -17,6 +17,7 @@ import os from "node:os";
 import net from "node:net";
 import https from "node:https";
 import path from "node:path";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 // ВАЖНО: не трогаем https.globalAgent! Ранее здесь отключали keep-alive и
@@ -349,16 +350,21 @@ async function pollOnce() {
   const proxy = await detectProxy();
   let track = null;
   let idleKnown = false; // источник ответил «ничего не играет» (не ошибка сети)
+  let statsfmAnswered = false;
   if (cfg.statsfm_username) {
     try {
       track = await withProxyFallback((p) => pollStatsfm(cfg.statsfm_username, p), proxy);
       lastPollError = "";
       idleKnown = true;
+      statsfmAnswered = true;
     } catch (e) {
       lastPollError = `stats.fm: ${e.message}`;
     }
   }
-  if (!track && cfg.lastfm_username) {
+  // last.fm — только запасной источник: если stats.fm уже ответил (в том числе
+  // «ничего не играет»), второй запрос ничего не добавит. Раньше при простое
+  // сюда попадала ошибка мёртвого ключа last.fm и затирала нормальный статус.
+  if (!track && !statsfmAnswered && cfg.lastfm_username) {
     try {
       track = await withProxyFallback((p) => pollLastfm(cfg.lastfm_username, p), proxy);
       lastPollError = "";
@@ -381,7 +387,7 @@ async function pollOnce() {
     display = { ...lastTrack, playing: false };
   }
   if (!display) {
-    writeNowPlaying({ ok: false, error: lastPollError || "nothing playing" });
+    writeNowPlaying({ ok: false, error: idleKnown ? "nothing playing" : (lastPollError || "nothing playing") });
     await applyStatus(null);
     await clearShowcaseIfIdle(cfg, idleKnown);
     return;
@@ -776,16 +782,41 @@ async function startDaemon() {
   beat();
   setInterval(beat, 5000);
 
-  // Сборка обновилась (пересборка плагина) — уходим, бэкенд перезапустит нас
-  // с новым кодом при следующем RPC.
+  // Сборка обновилась (пересборка плагина / обновление .star) — поднимаем себя
+  // заново уже с новым кодом. Раньше демон просто выходил в расчёте на бэкенд,
+  // но тот перезапускает его только из RPC (окно настроек) — если UI закрыт,
+  // демон оставался мёртвым. Спавнимся своим же node.exe (он уже извлечён в app).
   const buildId = readBuildId();
-  setInterval(() => {
-    const current = readBuildId();
-    if (buildId && current && current !== buildId) {
+  if (buildId) {
+    setInterval(() => {
+      const current = readBuildId();
+      if (!current || current === buildId) return;
       console.log("[daemon] build changed, restarting");
-      process.exit(0);
-    }
-  }, 5000);
+      // Пауза: за это время бэкенд успевает запустить свою копию, она видит
+      // живой PID и сразу выходит. Только потом снимаем PID и стартуем новую.
+      setTimeout(() => {
+        try {
+          fs.rmSync(PID_FILE, { force: true });
+        } catch {}
+        try {
+          let out = "ignore";
+          try {
+            out = fs.openSync(path.join(os.tmpdir(), "snp-daemon.log"), "a");
+          } catch {}
+          const child = spawn(process.execPath, process.argv.slice(1), {
+            detached: true,
+            windowsHide: true,
+            stdio: ["ignore", out, out],
+            env: process.env,
+          });
+          child.unref();
+        } catch (e) {
+          console.log(`[daemon] respawn failed: ${e.message}`);
+        }
+        process.exit(0);
+      }, 700);
+    }, 5000);
+  }
 
   // Опрос источников и авто-заливка: сеть живёт здесь, а не в Lua.
   setInterval(() => {
