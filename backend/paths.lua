@@ -288,7 +288,6 @@ function M.open_login_window()
         "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd } | Out-Null",
     }, "\r\n") .. "\r\n")
 
-    write_all(LOGIN_FILE, cjson.encode({ state = "console", detail = "", ts = os.time() * 1000 }))
     os.execute('powershell -NoProfile -ExecutionPolicy Bypass -File ' .. q(TEMP .. "\\snp-login.ps1"))
     return true
 end

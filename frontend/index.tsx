@@ -94,6 +94,7 @@ const SettingsContent = () => {
 	const [tick, setTick] = useState(0);
 	const [confirmClear, setConfirmClear] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
+	const [loginHint, setLoginHint] = useState<string | null>(null);
 
 	// Текущий трек
 	useEffect(() => {
@@ -177,6 +178,15 @@ const SettingsContent = () => {
 		});
 	};
 
+	const doOpenLogin = () => {
+		setBusy('login');
+		setLoginHint(null);
+		Promise.resolve(backend.openLogin() as unknown as Promise<{ ok: boolean }>)
+			.then((r) => setLoginHint(r?.ok ? 'Окно входа открыто — войди в нём' : 'Не удалось открыть окно'))
+			.catch(() => setLoginHint('Кнопка заработает после перезапуска Steam'))
+			.finally(() => setBusy(null));
+	};
+
 	const statusLine = login
 		? login.state === 'console'
 			? 'Вход: войди в открывшемся окне консоли'
@@ -216,20 +226,25 @@ const SettingsContent = () => {
 				<TextField value={lastfm ?? ''} placeholder="ник на last.fm" bShowClearAction onChange={(e) => setLastfm(e.target.value)} />
 			</Field>
 
-			{login && login.state !== 'ok' && (
-				<Field
-					label="Вход в Steam"
-					description={
-						login.state === 'console'
+			<Field
+				label="Вход в Steam"
+				description={
+					loginHint ??
+					(login && login.state !== 'ok'
+						? login.state === 'console'
 							? 'Открылось окно консоли — войди там (QR или логин-пароль). После входа это сообщение пропадёт.'
 							: login.state === 'scanned'
 								? 'Отсканировано — подтверди вход в приложении'
 								: `Вход: ${login.detail || login.state}`
-					}
-					icon={<IconsModule.Settings />}
-					bottomSeparator="standard"
-				/>
-			)}
+						: 'Откроется окно консоли: QR-код или логин с паролем')
+				}
+				icon={<IconsModule.Settings />}
+				bottomSeparator="standard"
+			>
+				<DialogButton onClick={doOpenLogin} disabled={busy === 'login'}>
+					{login?.state === 'console' ? 'Открыть окно ещё раз' : 'Открыть окно входа'}
+				</DialogButton>
+			</Field>
 
 			<Field label="Сейчас играет" description={statusLine} icon={<IconsModule.Checkmark />} bottomSeparator="standard">
 				<DialogButton onClick={() => setTick((t) => t + 1)}>Обновить</DialogButton>

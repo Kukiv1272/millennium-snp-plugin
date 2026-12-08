@@ -135,4 +135,13 @@ function getLastTrack()
     return paths.now_playing() or { ok = false }
 end
 
+-- Кнопка «Открыть окно входа»: запускаем видимое окно из процесса Steam
+-- (интерактивный рабочий стол). Демон при этом не трогаем — сессия остаётся.
+---@ffi
+---@return table
+function openLogin()
+    local ok = paths.open_login_window()
+    return { ok = ok }
+end
+
 logger:info("RPC functions registered")

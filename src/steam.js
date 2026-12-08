@@ -307,6 +307,15 @@ async function passwordLogin() {
   return token;
 }
 
+// Окно входа (кнопка в настройках): только интерактивное меню и сохранение
+// токена. С демоном намеренно не логинимся — иначе вторая сессия может
+// выбить его из аккаунта; демон подхватит токен при следующем входе/старте.
+export async function interactiveLogin() {
+  const token = await chooseLoginMethod();
+  saveToken(token);
+  return token;
+}
+
 export async function login() {
   attachClientHandlers();
 
