@@ -1,8 +1,10 @@
 node_modules/
 .millennium/
+runtime/
 *.star
 *.log
 tokens.json
+tokens.json.bak
 .env
 cache/
 .millennium/lsp/

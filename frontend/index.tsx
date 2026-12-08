@@ -10,6 +10,11 @@ import {
 } from 'millennium';
 import { useEffect, useState } from 'react';
 
+interface LoginState {
+	state: string;
+	url?: string;
+}
+
 interface NowPlaying {
 	ok: boolean;
 	playing?: boolean;
@@ -19,6 +24,7 @@ interface NowPlaying {
 	coverUrl?: string | null;
 	source?: string;
 	error?: string;
+	login?: LoginState | null;
 }
 
 interface ShowcaseState {
@@ -69,6 +75,7 @@ const DEDUP_OPTIONS = [
 	{ data: 'track', label: 'По треку (всегда актуально)' },
 ];
 
+
 const SettingsContent = () => {
 	const [lastfm, setLastfm] = usePluginConfig<string>('lastfm_username');
 	const [statsfm, setStatsfm] = usePluginConfig<string>('statsfm_username');
@@ -82,6 +89,7 @@ const SettingsContent = () => {
 
 	const [track, setTrack] = useState<NowPlaying | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [login, setLogin] = useState<LoginState | null>(null);
 	const [state, setState] = useState<ShowcaseState | null>(null);
 	const [tick, setTick] = useState(0);
 	const [confirmClear, setConfirmClear] = useState(false);
@@ -95,6 +103,7 @@ const SettingsContent = () => {
 			.then((r) => {
 				if (!alive) return;
 				console.log('[snp] <- getNowPlaying', r?.ok, r?.error ?? '');
+				setLogin(r?.login ?? null);
 				if (r && r.ok) {
 					setTrack(r);
 					setError(null);
@@ -168,9 +177,17 @@ const SettingsContent = () => {
 		});
 	};
 
-	const statusLine = track
-		? `${track.playing ? 'Играет' : 'Пауза'} · ${track.artist} — ${track.title}${track.source ? ` · ${track.source}` : ''}`
-		: (error ?? 'Загрузка...');
+	const statusLine = login
+		? login.state === 'console'
+			? 'Вход: войди в открывшемся окне консоли'
+			: login.state === 'scanned'
+				? 'Вход: отсканировано, подтверди в приложении'
+				: login.state === 'error'
+					? `Вход: ${login.detail || 'ошибка'}`
+					: `Вход: ${login.state}`
+		: track
+			? `${track.playing ? 'Играет' : 'Пауза'} · ${track.artist} — ${track.title}${track.source ? ` · ${track.source}` : ''}`
+			: (error ?? 'Загрузка...');
 
 	const last = state?.last;
 	const lastLine = last?.ts
@@ -198,6 +215,21 @@ const SettingsContent = () => {
 			>
 				<TextField value={lastfm ?? ''} placeholder="ник на last.fm" bShowClearAction onChange={(e) => setLastfm(e.target.value)} />
 			</Field>
+
+			{login && login.state !== 'ok' && (
+				<Field
+					label="Вход в Steam"
+					description={
+						login.state === 'console'
+							? 'Открылось окно консоли — войди там (QR или логин-пароль). После входа это сообщение пропадёт.'
+							: login.state === 'scanned'
+								? 'Отсканировано — подтверди вход в приложении'
+								: `Вход: ${login.detail || login.state}`
+					}
+					icon={<IconsModule.Settings />}
+					bottomSeparator="standard"
+				/>
+			)}
 
 			<Field label="Сейчас играет" description={statusLine} icon={<IconsModule.Checkmark />} bottomSeparator="standard">
 				<DialogButton onClick={() => setTick((t) => t + 1)}>Обновить</DialogButton>

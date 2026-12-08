@@ -49,6 +49,14 @@ end
 function getNowPlaying()
     paths.heartbeat()
     push_config()
+    if not paths.daemon_alive() then
+        -- Демон умер/обновился — поднимаем заново (start сам не даст задвоиться).
+        paths.start()
+    end
+    local login = paths.login_state()
+    if login then
+        return { ok = false, login = login }
+    end
     return paths.now_playing() or { ok = false, error = "waiting for daemon" }
 end
 
@@ -58,6 +66,10 @@ end
 function tick()
     paths.heartbeat()
     push_config()
+    local login = paths.login_state()
+    if login then
+        return { ok = false, login = login }
+    end
     return paths.now_playing() or { ok = false }
 end
 

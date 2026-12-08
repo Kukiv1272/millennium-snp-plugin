@@ -81,39 +81,47 @@ local function decode(body)
     return data
 end
 
--- Путь к встроенному нод-скрипту: <плагин>\scripts\plugin-showcase.js.
--- Бэкенд знает свой путь через MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE,
--- так что копия бота для работы плагина больше не нужна.
-local function embedded_script()
+-- Путь к встроенному нод-скрипту и node.exe: <плагин>\scripts\... и
+-- <плагин>\runtime\node.exe. Бэкенд знает свой путь через
+-- MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE, так что копия бота и установленный
+-- в системе Node для работы плагина не нужны.
+local function embedded_paths()
     local backend = os.getenv("MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE") or ""
-    if backend == "" then return nil end
+    if backend == "" then return nil, nil end
     -- env может указывать на каталог бэкенда или на сам main.lua
     local dir = backend
     if dir:lower():match("main%.lua$") then
         dir = dir:match("^(.-)[/\\][^/\\]+$") or dir
     end
     local parent = dir:match("^(.-)[/\\][^/\\]+$")
-    local candidates = {
-        parent and (parent .. "\\scripts\\plugin-showcase.js") or nil,
-        dir .. "\\scripts\\plugin-showcase.js",
-    }
-    for _, cand in ipairs(candidates) do
-        if cand and exists(cand) then return cand end
+    local roots = { parent, dir }
+    local script, node_exe
+    for _, root in ipairs(roots) do
+        if root then
+            local s = root .. "\\scripts\\plugin-showcase.js"
+            if exists(s) then
+                script = s
+                local n = root .. "\\runtime\\node.exe"
+                if exists(n) then node_exe = n end
+                break
+            end
+        end
     end
-    return nil
+    if script then return script, node_exe end
+    return nil, nil
 end
 
 -- Создаёт лаунчер, .cmd демона, VBS и PS1-стартер (только из on_load).
 --
--- Путь к скрипту с кириллицей нельзя передать через командную строку
--- (LuaJIT шлёт UTF-8, PowerShell читает как ANSI). Поэтому путь кладём в
--- UTF-8-файл, а PowerShell сам его прочитает и запишет .cmd в OEM.
+-- Пути (node.exe и скрипт) с кириллицей нельзя передать через командную строку
+-- (LuaJIT шлёт UTF-8, PowerShell читает как ANSI). Поэтому пишем их в UTF-8
+-- JSON-файл, а PowerShell сам читает и записывает .cmd в OEM.
 local function ensure_launcher()
-    local embedded = embedded_script()
+    local embedded, embedded_node = embedded_paths()
     if embedded then
-        write_all(TEMP .. "\\snp-script-path.txt", embedded)
+        write_all(TEMP .. "\\snp-paths.json", cjson.encode({ node = embedded_node, script = embedded }))
     else
-        os.remove(TEMP .. "\\snp-script-path.txt")
+        os.remove(TEMP .. "\\snp-paths.json")
     end
 
     local script = table.concat({
@@ -121,20 +129,25 @@ local function ensure_launcher()
         "$d = Join-Path $env:TEMP 'snp_daemon.cmd';",
         "$q = [char]34;",
         "$log = Join-Path $env:TEMP 'snp-daemon.log';",
-        "$pf = Join-Path $env:TEMP 'snp-script-path.txt';",
-        "$s = $null;",
+        "$pf = Join-Path $env:TEMP 'snp-paths.json';",
+        "$s = $null; $n = 'node';",
         "if (Test-Path $pf) {",
-        "  $sp = (Get-Content -Path $pf -Encoding UTF8 -Raw);",
-        "  if ($sp -and (Test-Path $sp.Trim())) { $s = New-Object PSObject -Property @{ FullName = $sp.Trim() } }",
+        "  $j = Get-Content -Path $pf -Encoding UTF8 -Raw | ConvertFrom-Json;",
+        "  if ($j.script -and (Test-Path $j.script)) { $s = $j.script }",
+        "  if ($j.node -and (Test-Path $j.node)) { $n = $j.node }",
         "}",
         "if (-not $s) {",
         "  $roots = @((Join-Path $env:USERPROFILE 'Documents'), (Join-Path $env:USERPROFILE 'Desktop'), $env:USERPROFILE);",
-        "  $s = Get-ChildItem -Path $roots -Depth 4 -Recurse -Filter plugin-showcase.js -ErrorAction SilentlyContinue | Select-Object -First 1;",
+        "  $all = Get-ChildItem -Path $roots -Depth 4 -Recurse -Filter plugin-showcase.js -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName;",
+        "  $s = $all | Where-Object { Test-Path (Join-Path (Split-Path $_) '..\\runtime\\node.exe') } | Select-Object -First 1;",
+        "  if (-not $s) { $s = $all | Select-Object -First 1 }",
         "}",
         "if ($s) {",
-        "  $one = '@echo off' + [Environment]::NewLine + 'node ' + $q + $s.FullName + $q + ' %*';",
+        "  $cand = Join-Path (Split-Path $s) '..\\runtime\\node.exe';",
+        "  if (Test-Path $cand) { $n = $cand }",
+        "  $one = '@echo off' + [Environment]::NewLine + 'set SNP_DAEMON=1' + [Environment]::NewLine + $q + $n + $q + ' ' + $q + $s + $q + ' %*';",
+        "  $dmn = '@echo off' + [Environment]::NewLine + 'set SNP_DAEMON=1' + [Environment]::NewLine + $q + $n + $q + ' ' + $q + $s + $q + ' daemon >> ' + $q + $log + $q + ' 2>&1';",
         "  Set-Content -Path $c -Value $one -Encoding OEM;",
-        "  $dmn = '@echo off' + [Environment]::NewLine + 'node ' + $q + $s.FullName + $q + ' daemon >> ' + $q + $log + $q + ' 2>&1';",
         "  Set-Content -Path $d -Value $dmn -Encoding OEM;",
         "}",
     }, " ")
@@ -181,6 +194,15 @@ function M.daemon_alive()
     return (os.time() * 1000 - last) < 20000
 end
 
+-- Состояние QR-входа, которое пишет демон (snp-login.json). nil — вход не нужен.
+local LOGIN_FILE = TEMP .. "\\snp-login.json"
+
+function M.login_state()
+    local data = decode(read_all(LOGIN_FILE))
+    if not data or not data.state or data.state == "ok" then return nil end
+    return data
+end
+
 -- --- Распаковка нод-части из .star ------------------------------------------
 -- Всё (scripts/, src/, node_modules/) лежит внутри .star как ресурсы.
 -- Millennium сам распаковывает star с бэкендом в plugins\<id>\ при установке,
@@ -188,11 +210,17 @@ end
 -- scripts\plugin-showcase.js относительно бэкенда, а node_modules лежат рядом.
 
 function M.start()
-    local script_path = embedded_script()
+    local script_path, node_exe = embedded_paths()
     if script_path then
-        write_all(TEMP .. "\\snp-script-path.txt", script_path)
+        write_all(TEMP .. "\\snp-paths.json", cjson.encode({ node = node_exe, script = script_path }))
+        -- Идентификатор сборки: демон сверяет его каждую секунду и перезапускается,
+        -- если код обновился (иначе после пересборки он вечно работает по-старому).
+        local steamjs = script_path:match("^(.-)[/\\]scripts[/\\]") or ""
+        local build = (millennium.version() or "") .. ":" .. tostring(#(read_all(script_path) or ""))
+            .. ":" .. tostring(#(read_all(steamjs .. "\\src\\steam.js") or ""))
+        write_all(TEMP .. "\\snp-build.txt", build)
     else
-        os.remove(TEMP .. "\\snp-script-path.txt")
+        os.remove(TEMP .. "\\snp-paths.json")
     end
     if not ensure_launcher() then return false end
     os.remove(QUIT_FILE)
@@ -205,6 +233,41 @@ end
 
 function M.stop()
     write_all(QUIT_FILE, "1")
+end
+
+-- Открывает видимое окно входа (меню: QR в консоли / логин-пароль).
+-- Запускается из on_load: это главный поток, где процессы безопасны; окно,
+-- открытое демоном через WMI, на практике оказывается невидимым.
+function M.open_login_window()
+    local script_path, node_exe = embedded_paths()
+    if not script_path then return false end
+    local node = node_exe or "node"
+    local login_js = script_path:match("^(.-)[/\\]scripts[/\\]") .. "\\scripts\\login-window.js"
+    if not exists(login_js) then return false end
+
+    local batch = TEMP .. "\\snp-login-window.cmd"
+    write_all(batch, table.concat({
+        "@echo off",
+        "chcp 65001 >nul",
+        "title SNP - Vhod v Steam",
+        q(node) .. " " .. q(login_js),
+        "pause",
+    }, "\r\n"))
+
+    write_all(TEMP .. "\\snp-login.vbs", table.concat({
+        'Set sh = CreateObject("WScript.Shell")',
+        'sh.Run "cmd /c " & Chr(34) & "' .. batch .. '" & Chr(34), 1, False',
+    }, "\r\n") .. "\r\n")
+
+    write_all(TEMP .. "\\snp-login.ps1", table.concat({
+        "$q = [char]34",
+        "$cmd = 'wscript //nologo ' + $q + $env:TEMP + '\\snp-login.vbs' + $q",
+        "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd } | Out-Null",
+    }, "\r\n") .. "\r\n")
+
+    write_all(LOGIN_FILE, cjson.encode({ state = "console", detail = "", ts = os.time() * 1000 }))
+    os.execute('powershell -NoProfile -ExecutionPolicy Bypass -File ' .. q(TEMP .. "\\snp-login.ps1"))
+    return true
 end
 
 -- Конфиг для демона: ники, прокси и настройки витрины.

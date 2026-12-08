@@ -10,6 +10,7 @@
   "dependencies": {
     "@napi-rs/canvas": "^0.1.65",
     "cheerio": "^1.0.0",
+    "qrcode": "^1.5.4",
     "steam-session": "^1.9.4",
     "steam-totp": "^2.1.2",
     "steam-user": "^5.3.0",

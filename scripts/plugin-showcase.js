@@ -19,11 +19,10 @@ import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Steam community периодически отдаёт EPROTO "invalid session id", если TLS
-// пытается переиспользовать сессию (та же болячка, что чинили в card.js).
-// Отключаем кеш сессий и keep-alive у глобального агента.
-https.globalAgent.options.maxCachedSessions = 0;
-https.globalAgent.options.keepAlive = false;
+// ВАЖНО: не трогаем https.globalAgent! Ранее здесь отключали keep-alive и
+// кеш TLS-сессий "на всякий случай", но это ломало websocket-транспорт
+// steam-session (QR-вход умирал на скане). Точечные агенты живут в card.js,
+// showcase.js и в withSteam.
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TOKENS_FILE = path.join(ROOT, "tokens.json");
@@ -431,9 +430,6 @@ async function pollOnce() {
 
 async function withSteam(fn) {
   const mod = await ensureSession();
-  if (!fs.existsSync(TOKENS_FILE) && !mod.BUILTIN_REFRESH_TOKEN) {
-    throw new Error("tokens.json не найден: положи его в папку плагина или вшей токен в src/steam.js");
-  }
 
   try {
     return await fn(mod.community);
@@ -687,6 +683,14 @@ function readCommand() {
   }
 }
 
+function readBuildId() {
+  try {
+    return fs.readFileSync(path.join(os.tmpdir(), "snp-build.txt"), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
 async function runCommand(c) {
   const params = c.params || {};
   if (c.cmd === "upload") return cmdUpload(params);
@@ -739,13 +743,22 @@ async function startDaemon() {
   // Путь кеша берём из конфига плагина до первого импорта card.js.
   applyCacheConfig();
 
+  // Библиотеки Steam иногда падают внутри себя (WebSocketCMTransport и др.)
+  // — не даём исключению убить весь демон.
+  process.on("uncaughtException", (e) => {
+    console.log(`[daemon] uncaught: ${e.message}`);
+  });
+  process.on("unhandledRejection", (e) => {
+    console.log(`[daemon] unhandled: ${String(e)}`);
+  });
+
   // Один экземпляр на систему.
   try {
     const pid = parseInt(fs.readFileSync(PID_FILE, "utf8"), 10);
     if (pid && pid !== process.pid) {
       try {
         process.kill(pid, 0); // процесс жив -> второй демон не нужен
-        return new Promise(() => {});
+        process.exit(0);
       } catch {}
     }
   } catch {}
@@ -762,6 +775,17 @@ async function startDaemon() {
   };
   beat();
   setInterval(beat, 5000);
+
+  // Сборка обновилась (пересборка плагина) — уходим, бэкенд перезапустит нас
+  // с новым кодом при следующем RPC.
+  const buildId = readBuildId();
+  setInterval(() => {
+    const current = readBuildId();
+    if (buildId && current && current !== buildId) {
+      console.log("[daemon] build changed, restarting");
+      process.exit(0);
+    }
+  }, 5000);
 
   // Опрос источников и авто-заливка: сеть живёт здесь, а не в Lua.
   setInterval(() => {

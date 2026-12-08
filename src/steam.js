@@ -5,8 +5,10 @@ import { EAuthTokenPlatformType, LoginSession } from "steam-session";
 import { config } from "./config.js";
 import { t } from "./i18n.js";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
+import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 
 const client = new SteamUser();
@@ -118,6 +120,65 @@ function openFile(path) {
   } catch {}
 }
 
+// --- Статус входа для UI (snp-login.json) ---
+function writeLoginState(state, detail) {
+  try {
+    fs.writeFileSync(
+      path.join(os.tmpdir(), "snp-login.json"),
+      JSON.stringify({ state, detail: detail || "", ts: Date.now() })
+    );
+  } catch {}
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+// Видимое окно консоли с полным старым входом (меню: QR / логин-пароль).
+// Запускаем той же цепочкой, что и демона (WMI + VBS со стилем окна 1 =
+// видимое): обычный spawn из демона окно не открывает.
+function spawnLoginWindow() {
+  const script = fileURLToPath(new URL("../scripts/login-window.js", import.meta.url));
+  const batch = path.join(os.tmpdir(), "snp-login-window.cmd");
+  const vbs = path.join(os.tmpdir(), "snp-login.vbs");
+  const ps1 = path.join(os.tmpdir(), "snp-login.ps1");
+
+  // chcp 65001 до строки с кириллическим путём — cmd прочитает её как UTF-8
+  const body = [
+    "@echo off",
+    "chcp 65001 >nul",
+    "title SNP - Vhod v Steam",
+    `node "${script}"`,
+    "pause",
+  ].join("\r\n");
+  try {
+    fs.writeFileSync(batch, body, "utf8");
+    fs.writeFileSync(vbs, [
+      'Set sh = CreateObject("WScript.Shell")',
+      `sh.Run "cmd /c ""${batch}""", 1, False`,
+    ].join("\r\n"));
+    fs.writeFileSync(ps1, [
+      "$q = [char]34",
+      "$vbs = $env:TEMP + '\\snp-login.vbs'",
+      "$cmd = 'wscript //nologo ' + $q + $vbs + $q",
+      "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmd } | Out-Null",
+    ].join("\r\n"));
+  } catch (e) {
+    console.log(`[login] не удалось подготовить окно входа: ${e.message}`);
+    return;
+  }
+  try {
+    const child = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1], {
+      detached: true,
+      stdio: "ignore",
+    });
+    child.on("error", (e) => console.log(`[login] spawn error: ${e.message}`));
+    child.unref();
+  } catch (e) {
+    console.log(`[login] spawn threw: ${e.message}`);
+  }
+}
+
 // --- Меню входа ---
 
 async function chooseLoginMethod() {
@@ -178,6 +239,10 @@ async function qrLogin() {
   return token;
 }
 
+// QR-вход для демона (без консоли и без картинок): URL челленджа пишем в
+// snp-login.json, UI рисует QR сам. Steam периодически меняет челлендж —
+// новый URL приходит в ответе опроса, перехватываем и обновляем состояние.
+// Сессия умерла по таймауту — создаём новую со свежим QR.
 async function passwordLogin() {
   let username = config.steam.username;
   let password = config.steam.password;
@@ -225,6 +290,35 @@ export async function login() {
     } catch (e) {
       console.error(`[steam] ${t("token_failed", { message: e.message })}`);
     }
+  }
+
+  // Демон запускается без консоли — вход идёт в отдельном видимом окне со
+  // всей старой логикой (меню: QR в консоли / логин-пароль с Steam Guard).
+  // Ждём, пока в окне выполнят вход: он пишет tokens.json, мы его подхватываем.
+  if (process.env.SNP_DAEMON === "1") {
+    // Бэкенд при старте Steam без токена уже открывает окно сам (из on_load).
+    // Если состояние «console» свежее — не плодим второе (из демона оно всё
+    // равно получается невидимым, WMI-цепочка без интерактивного рабочего стола).
+    let recent = false;
+    try {
+      const prev = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), "snp-login.json"), "utf8"));
+      recent = prev.state === "console" && Date.now() - (prev.ts || 0) < 5 * 60 * 1000;
+    } catch {}
+    writeLoginState("console");
+    if (!recent) spawnLoginWindow();
+    console.log("[login] жду вход через открывшееся окно...");
+    for (let i = 0; i < 300; i++) {
+      // 300 × 2 с = 10 минут на вход
+      await sleep(2000);
+      const saved = loadSavedToken();
+      if (saved) {
+        writeLoginState("ok");
+        console.log("[login] токен получен из окна входа");
+        return await logOnWithRefreshToken(saved);
+      }
+    }
+    writeLoginState("error", "вход не выполнен за 10 минут");
+    throw new Error("Вход не выполнен за 10 минут");
   }
 
   const token = await chooseLoginMethod();
