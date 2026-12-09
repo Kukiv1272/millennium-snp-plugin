@@ -313,6 +313,9 @@ async function passwordLogin() {
 export async function interactiveLogin() {
   const token = await chooseLoginMethod();
   saveToken(token);
+  // Снимаем возможный старый state=error/console: иначе панель продолжает
+  // просить вход, хотя токен уже сохранён (окно и демон — разные процессы).
+  writeLoginState("ok");
   return token;
 }
 
@@ -325,6 +328,9 @@ export async function login() {
     try {
       console.log(`[steam] ${t("try_token")}`);
       await logOnWithRefreshToken(saved);
+      // Успешный вход по токену должен сбросить старый state=error от прошлой
+      // неудачи, иначе UI показывает «зайдите в аккаунт» при рабочей сессии.
+      writeLoginState("ok");
       return;
     } catch (e) {
       console.error(`[steam] ${t("token_failed", { message: e.message })}`);
@@ -362,6 +368,7 @@ export async function login() {
 
   const token = await chooseLoginMethod();
   saveToken(token);
+  writeLoginState("ok");
   await logOnWithRefreshToken(token);
 }
 

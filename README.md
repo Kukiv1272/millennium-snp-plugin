@@ -112,27 +112,6 @@ node scripts/plugin-showcase.js state                       # последняя
 `--json` принимает `{artist,title,album,cover,type,stretch,slot,dedup,force}`.
 Кириллица передаётся файлом, потому что Lua на Windows работает с ANSI.
 
-## Как плагин запускает демон
-
-1. Бэкенд получает id плагина и путь установки Millennium из Lua-глобалов
-   `MILLENNIUM_PLUGIN_SECRET_NAME` / `MILLENNIUM_PLUGIN_SECRET_BACKEND_ABSOLUTE`
-   (`os.getenv` их не видит) и `millennium.get_install_path()`.
-2. Если в `<millennium>\data\<id>\app` ещё нет `scripts\plugin-showcase.js` и
-   `runtime\node.exe`, бэкенд извлекает нод-часть из `.star` через
-   `millennium.assets` в корутине (чтобы не подвешивать загрузку Steam) и
-   склеивает `node.exe` из частей.
-3. Пути пишутся в UTF-8-файл `%TEMP%\snp-paths.json` (кириллицу нельзя передать
-   через командную строку). PowerShell читает его и создаёт лаунчеры
-   `%TEMP%\snp_node.cmd` / `snp_daemon.cmd` в кодировке OEM.
-4. Демон запускается скрыто через WMI (`Win32_Process Create` + VBS) — процесс
-   живёт вне дерева Steam и переживает перезагрузку плагина.
-5. В `%TEMP%\snp-build.txt` пишется build-id сборки. Демон раз в 5 секунд
-   сверяет его и при обновлении `.star` перезапускает себя сам своим же
-   `node.exe` (с паузой, чтобы не подняться дважды).
-6. Окно входа открывает бэкенд из процесса Steam — там интерактивный рабочий
-   стол; окно, запущенное демоном, оказывается невидимым. Повторно при
-   перезапуске бэкенда оно не открывается, если уже открыто.
-
 ## Важное ограничение
 
 Статус и заливка идут из нод-демона, который держит Steam-сессию постоянно

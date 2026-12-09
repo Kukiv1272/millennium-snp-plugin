@@ -388,6 +388,16 @@ local LOGIN_FILE = TEMP .. "\\snp-login.json"
 function M.login_state()
     local data = decode(read_all(LOGIN_FILE))
     if not data or not data.state or data.state == "ok" then return nil end
+    -- Если state старше tokens.json, он остался от прошлой неудачи: окно уже
+    -- сохранило токен, а панель всё ещё просит вход. Свежий state (записанный
+    -- после токена, например при мёртвом токене) показываем как есть.
+    local tokens = M.root_tokens_path()
+    if tokens then
+        local okfs, fs = pcall(require, "fs")
+        local tm = okfs and fs and fs.last_write_time and fs.last_write_time(tokens)
+        local ts = tonumber(data.ts) or 0
+        if not tm or ts < tonumber(tm) * 1000 then return nil end
+    end
     return data
 end
 
