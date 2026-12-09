@@ -532,13 +532,25 @@ end
 -- Конфиг для демона: ники, прокси и настройки витрины.
 -- Пишем через временный файл + rename: демон читает этот файл каждые 15 с и не
 -- должен увидеть полупустой JSON (иначе опрос пропускал бы трек/снимал статус).
+-- RPC-функции зовут это при каждом тике — чтобы не дёргать диск 6–8 раз в
+-- секунду без нужды, перезаписываем только когда содержимое изменилось.
+local last_config_body = nil
+
 function M.write_config(cfg)
     local body = cjson.encode(cfg)
+    if body == last_config_body then return true end
     local tmp = CONFIG_FILE .. ".tmp"
     if not write_all(tmp, body) then return false end
     os.remove(CONFIG_FILE)
-    if os.rename(tmp, CONFIG_FILE) then return true end
-    return write_all(CONFIG_FILE, body)
+    if os.rename(tmp, CONFIG_FILE) then
+        last_config_body = body
+        return true
+    end
+    if write_all(CONFIG_FILE, body) then
+        last_config_body = body
+        return true
+    end
+    return false
 end
 
 -- Готовый результат опроса, который пишет демон.

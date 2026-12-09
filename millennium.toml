@@ -1,7 +1,7 @@
 ﻿[plugin]
 id = "com.kukiv1272.snp"
 name = "Steam Now Playing"
-version = "0.6.4"
+version = "0.6.5"
 author = "kukiv1272"
 description = "Steam Now Playing: витрина профиля и статус из stats.fm / ListenBrainz."
 

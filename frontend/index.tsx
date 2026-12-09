@@ -135,7 +135,9 @@ const SettingsContent = () => {
 
 	useEffect(() => {
 		refreshState();
-		const id = setInterval(refreshState, 10000);
+		// 30 с: размер кеша и состояние витрины меняются редко; после операций
+		// refreshState вызывается точечно (см. выше).
+		const id = setInterval(refreshState, 30000);
 		return () => clearInterval(id);
 	}, []);
 
