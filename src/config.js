@@ -67,10 +67,6 @@ export function envKeyExists(key) {
   return new RegExp(`^\\s*${key}\\s*=`, "m").test(text);
 }
 
-// Дефолтный last.fm API key (только публичные данные user.getrecenttracks):
-// пользователю достаточно вписать свой ник — свой ключ получать не обязательно.
-const DEFAULT_LASTFM_API_KEY = "e0fecb0af5822e8ac426410cd8171851";
-
 function buildConfig() {
   return {
     steam: {
@@ -84,13 +80,6 @@ function buildConfig() {
       get template() {
         return process.env.STATUS_TEMPLATE || t("status_template");
       },
-    },
-    lastfm: {
-      apiKey: process.env.LASTFM_API_KEY || DEFAULT_LASTFM_API_KEY,
-      username: process.env.LASTFM_USERNAME || "",
-      // Локальный HTTP-прокси (v2rayN/clash) для обхода блокировки last.fm:
-      // LASTFM_PROXY=http://127.0.0.1:10809
-      proxy: process.env.LASTFM_PROXY || "",
     },
     // Своя картинка-заглушка обложки, когда обложки трека нет нигде:
     // путь к файлу (D:\pics\cover.jpg) или URL. Пусто = градиент без обложки.

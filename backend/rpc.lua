@@ -26,11 +26,10 @@ local function cache_dir()
     return base .. "\\cache\\snp"
 end
 
--- Передаём демону актуальные настройки (ники, прокси, витрина).
+-- Передаём демону актуальные настройки (ник, прокси, витрина).
 local function push_config()
     paths.write_config({
         statsfm_username = cfg("statsfm_username", ""),
-        lastfm_username = cfg("lastfm_username", ""),
         tokens_path = paths.root_tokens_path(),
         cache_dir = cache_dir(),
         showcase = {

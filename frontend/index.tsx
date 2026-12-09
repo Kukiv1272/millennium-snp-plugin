@@ -78,7 +78,6 @@ const DEDUP_OPTIONS = [
 
 
 const SettingsContent = () => {
-	const [lastfm, setLastfm] = usePluginConfig<string>('lastfm_username');
 	const [statsfm, setStatsfm] = usePluginConfig<string>('statsfm_username');
 
 	const [enabled, setEnabled] = usePluginConfig<boolean>('showcase_enabled');
@@ -120,7 +119,7 @@ const SettingsContent = () => {
 		return () => {
 			alive = false;
 		};
-	}, [tick, lastfm, statsfm]);
+	}, [tick, statsfm]);
 
 	// Состояние витрины и кеша
 	const refreshState = () => {
@@ -214,22 +213,12 @@ const SettingsContent = () => {
 		<>
 			<Field
 				label="stats.fm username"
-				description="Основной источник"
+				description="Источник текущего трека"
 				icon={<IconsModule.Settings />}
 				bottomSeparator="standard"
 				childrenLayout="below"
 			>
 				<TextField value={statsfm ?? ''} placeholder="ник на stats.fm" bShowClearAction onChange={(e) => setStatsfm(e.target.value)} />
-			</Field>
-
-			<Field
-				label="last.fm username"
-				description="Резервный источник. API key встроен."
-				icon={<IconsModule.Settings />}
-				bottomSeparator="standard"
-				childrenLayout="below"
-			>
-				<TextField value={lastfm ?? ''} placeholder="ник на last.fm" bShowClearAction onChange={(e) => setLastfm(e.target.value)} />
 			</Field>
 
 			{showLogin ? (

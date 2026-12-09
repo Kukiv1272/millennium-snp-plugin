@@ -199,29 +199,6 @@ async function pollStatsfm(user, proxy) {
   };
 }
 
-async function pollLastfm(user, proxy) {
-  const url =
-    "https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&format=json&limit=1" +
-    `&user=${encodeURIComponent(user)}&api_key=${LASTFM_API_KEY}`;
-  const j = await fetchJson(url, proxy);
-  if (j?.error) throw new Error(`last.fm error ${j.error}`);
-  const raw = j?.recenttracks?.track;
-  const track = Array.isArray(raw) ? raw[0] : raw;
-  if (!track) return null;
-  const images = Array.isArray(track.image) ? track.image : [];
-  const cover =
-    images.find((i) => i.size === "extralarge")?.["#text"] || images.at(-1)?.["#text"] || "";
-  return {
-    ok: true,
-    playing: track["@attr"]?.nowplaying === "true",
-    artist: track.artist?.["#text"] || track.artist || "",
-    title: track.name || "",
-    album: track.album?.["#text"] || track.album || "",
-    coverUrl: cover,
-    source: "last.fm",
-  };
-}
-
 function writeNowPlaying(data) {
   try {
     const body = JSON.stringify({ ...data, ts: Date.now() });
@@ -260,8 +237,8 @@ function saveLastTrack(track) {
 }
 
 // --- Автоподбор локального прокси -------------------------------------------
-// Настройки прокси в UI нет: если прямой доступ к last.fm/Steam-загрузке не
-// работает, ищем живой локальный прокси (v2rayN/clash и подобные) и ходим
+// Настройки прокси в UI нет: если прямой доступ к stats.fm или Steam-загрузке
+// не работает, ищем живой локальный прокси (v2rayN/clash и подобные) и ходим
 // через него. Порядок: переменные окружения -> типовые локальные порты.
 const PROXY_PORTS = [10809, 10808, 7890, 7897, 1080, 2080, 8889];
 let proxyCache = { at: 0, url: null };
@@ -361,27 +338,13 @@ async function pollOnce() {
   const proxy = await detectProxy();
   let track = null;
   let idleKnown = false; // источник ответил «ничего не играет» (не ошибка сети)
-  let statsfmAnswered = false;
   if (cfg.statsfm_username) {
     try {
       track = await withProxyFallback((p) => pollStatsfm(cfg.statsfm_username, p), proxy);
       lastPollError = "";
       idleKnown = true;
-      statsfmAnswered = true;
     } catch (e) {
       lastPollError = `stats.fm: ${e.message}`;
-    }
-  }
-  // last.fm — только запасной источник: если stats.fm уже ответил (в том числе
-  // «ничего не играет»), второй запрос ничего не добавит. Раньше при простое
-  // сюда попадала ошибка мёртвого ключа last.fm и затирала нормальный статус.
-  if (!track && !statsfmAnswered && cfg.lastfm_username) {
-    try {
-      track = await withProxyFallback((p) => pollLastfm(cfg.lastfm_username, p), proxy);
-      lastPollError = "";
-      idleKnown = true;
-    } catch (e) {
-      lastPollError = `last.fm: ${e.message}`;
     }
   }
   if (track && track.playing) {
@@ -695,8 +658,6 @@ const PLUGIN_BEAT_FILE = path.join(os.tmpdir(), "snp-plugin.beat");
 const CONFIG_FILE = path.join(os.tmpdir(), "snp-config.json");
 const NOWPLAYING_FILE = path.join(os.tmpdir(), "snp-nowplaying.json");
 const LASTTRACK_FILE = path.join(os.tmpdir(), "snp-lasttrack.json");
-
-const LASTFM_API_KEY = "e0fecb0af5822e8ac426410cd8171851";
 
 function readNum(file) {
   try {
