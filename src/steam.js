@@ -34,6 +34,7 @@ function resolveTokensFile() {
 const TOKENS_FILE = resolveTokensFile();
 
 let webSessionReady = null;
+let handlersAttached = false;
 
 // Встроенный refresh-токен: плагин работает без tokens.json «из коробки».
 // ВНИМАНИЕ: это доступ к аккаунту — публиковать в открытом репозитории нельзя.
@@ -96,6 +97,8 @@ async function promptHidden(question) {
 }
 
 function attachClientHandlers() {
+  if (handlersAttached) return;
+  handlersAttached = true;
   client.on("loggedOn", () => {
     console.log(`[steam] ${t("logged_on", { steamid: client.steamID?.getSteamID64?.() || "..." })}`);
     client.setPersona(SteamUser.EPersonaState.Online);
@@ -173,12 +176,13 @@ function spawnLoginWindow() {
   const vbs = path.join(os.tmpdir(), "snp-login.vbs");
   const ps1 = path.join(os.tmpdir(), "snp-login.ps1");
 
-  // chcp 65001 до строки с кириллическим путём — cmd прочитает её как UTF-8
+  // chcp 65001 до строки с кириллическим путём — cmd прочитает её как UTF-8.
+  // node берём свой (из app\runtime): на машине пользователя системного Node нет.
   const body = [
     "@echo off",
     "chcp 65001 >nul",
     "title SNP - Vhod v Steam",
-    `node "${script}"`,
+    `"${process.execPath}" "${script}"`,
     "pause",
   ].join("\r\n");
   try {
@@ -319,11 +323,21 @@ export async function interactiveLogin() {
   return token;
 }
 
+// Steam отверг сам токен (не сеть): только тогда есть смысл просить новый вход.
+function isTokenRejected(e) {
+  const eresult = Number(e?.eresult);
+  if (eresult === 5 || eresult === 15) return true; // InvalidPassword / AccessDenied
+  return /InvalidPassword|AccessDenied|InvalidLoginAuthCode/i.test(String(e?.message || e));
+}
+
 export async function login() {
   attachClientHandlers();
 
+  const isDaemon = process.env.SNP_DAEMON === "1";
+
   // 1. Пробуем сохранённый токен
   const saved = loadSavedToken();
+  let rejectedToken = null;
   if (saved) {
     try {
       console.log(`[steam] ${t("try_token")}`);
@@ -334,13 +348,20 @@ export async function login() {
       return;
     } catch (e) {
       console.error(`[steam] ${t("token_failed", { message: e.message })}`);
+      if (isTokenRejected(e)) {
+        rejectedToken = saved;
+      } else if (isDaemon) {
+        // Сеть/Steam временно недоступны — токен не виноват. Не зовём на вход
+        // и не открываем окно: следующий опрос попробует снова.
+        throw e;
+      }
     }
   }
 
   // Демон запускается без консоли — вход идёт в отдельном видимом окне со
   // всей старой логикой (меню: QR в консоли / логин-пароль с Steam Guard).
   // Ждём, пока в окне выполнят вход: он пишет tokens.json, мы его подхватываем.
-  if (process.env.SNP_DAEMON === "1") {
+  if (isDaemon) {
     // Бэкенд при старте Steam без токена уже открывает окно сам (из on_load).
     // Если состояние «console» свежее — не плодим второе (из демона оно всё
     // равно получается невидимым, WMI-цепочка без интерактивного рабочего стола).
@@ -349,17 +370,19 @@ export async function login() {
       const prev = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), "snp-login.json"), "utf8"));
       recent = prev.state === "console" && Date.now() - (prev.ts || 0) < 5 * 60 * 1000;
     } catch {}
-    writeLoginState("console");
+    writeLoginState("console", rejectedToken ? "токен не подошёл — войди заново" : "");
     if (!recent) spawnLoginWindow();
     console.log("[login] жду вход через открывшееся окно...");
     for (let i = 0; i < 300; i++) {
       // 300 × 2 с = 10 минут на вход
       await sleep(2000);
-      const saved = loadSavedToken();
-      if (saved) {
+      const next = loadSavedToken();
+      // Раньше здесь повторно брался тот же отклонённый токен: вход «пробовался»
+      // каждые 2 секунды и падал, не дожидаясь окна. Ждём именно новый токен.
+      if (next && next !== rejectedToken) {
         writeLoginState("ok");
         console.log("[login] токен получен из окна входа");
-        return await logOnWithRefreshToken(saved);
+        return await logOnWithRefreshToken(next);
       }
     }
     writeLoginState("error", "вход не выполнен за 10 минут");

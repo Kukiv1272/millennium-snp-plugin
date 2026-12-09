@@ -96,22 +96,29 @@ function parseArgs(argv) {
   return out;
 }
 
+// Запись через временный файл + переименование: Lua читает эти JSON-файлы
+// параллельно и не должен увидеть полупустой файл в момент записи.
+function writeFileAtomic(file, data) {
+  const tmp = `${file}.tmp`;
+  try {
+    fs.writeFileSync(tmp, data);
+    fs.renameSync(tmp, file);
+  } catch {
+    try {
+      fs.writeFileSync(file, data);
+    } catch {}
+  }
+}
+
 function writeState(patch) {
+  // Без слияния с прошлым состоянием: иначе после cleanup в UI оставались
+  // поля предыдущей заливки («переиспользован арт» при удалении и т.п.).
+  const state = { ...patch, ts: new Date().toISOString() };
   try {
     fs.mkdirSync(CACHE_ROOT, { recursive: true });
-    let prev = {};
-    try {
-      prev = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    } catch {}
-    fs.writeFileSync(
-      STATE_FILE,
-      JSON.stringify({ ...prev, ...patch, ts: new Date().toISOString() }, null, 2)
-    );
+    writeFileAtomic(STATE_FILE, JSON.stringify(state, null, 2));
     // Копия для Lua (плагин читает обычным чтением файла, без процессов).
-    fs.writeFileSync(
-      path.join(os.tmpdir(), "snp-state.json"),
-      JSON.stringify({ ...prev, ...patch, ts: new Date().toISOString() })
-    );
+    writeFileAtomic(path.join(os.tmpdir(), "snp-state.json"), JSON.stringify(state));
   } catch {}
 }
 
@@ -140,9 +147,9 @@ function writeSize() {
   try {
     fs.mkdirSync(CACHE_ROOT, { recursive: true });
     const s = dirStats(CACHE_ROOT);
-    fs.writeFileSync(SIZE_FILE, JSON.stringify(s));
+    writeFileAtomic(SIZE_FILE, JSON.stringify(s));
     // Копия для Lua: плагин читает её обычным чтением файла.
-    fs.writeFileSync(path.join(os.tmpdir(), "snp-size.json"), JSON.stringify(s));
+    writeFileAtomic(path.join(os.tmpdir(), "snp-size.json"), JSON.stringify(s));
     return s;
   } catch {
     return { files: 0, bytes: 0 };
@@ -218,7 +225,7 @@ async function pollLastfm(user, proxy) {
 function writeNowPlaying(data) {
   try {
     const body = JSON.stringify({ ...data, ts: Date.now() });
-    fs.writeFileSync(NOWPLAYING_FILE, body);
+    writeFileAtomic(NOWPLAYING_FILE, body);
   } catch {}
 }
 
@@ -229,9 +236,9 @@ let lastTrack = null; // последний трек, который реаль�
 let idleCleanupDone = false; // витрина уже очищена в текущей паузе
 
 // Переживает перезапуск демона/Steam: иначе после рестарта пауза показывается
-// как «ничего не играет». Но не дольше двух часов — иначе «пауза» висела бы
-// вечно после того, как музыку просто выключили.
-const PAUSE_MAX_AGE_MS = 1 * 30 * 1000;
+// как «ничего не играет». Два часа — иначе «пауза» висела бы вечно после того,
+// как музыку просто выключили.
+const PAUSE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 function loadLastTrack() {
   if (lastTrack) return;
@@ -346,7 +353,11 @@ async function clearShowcaseIfIdle(cfg, idleKnown) {
 async function pollOnce() {
   applyCacheConfig();
   loadLastTrack();
-  const cfg = readConfig() || {};
+  const cfg = readConfig();
+  // Конфиг пишется бэкендом отдельным файлом. Если прочитать не удалось
+  // (файла ещё нет или попали в момент записи) — не трогаем статус и витрину,
+  // иначе один неудачный опрос снимал бы «Слушаю …».
+  if (!cfg) return;
   const proxy = await detectProxy();
   let track = null;
   let idleKnown = false; // источник ответил «ничего не играет» (не ошибка сети)
@@ -388,7 +399,9 @@ async function pollOnce() {
   }
   if (!display) {
     writeNowPlaying({ ok: false, error: idleKnown ? "nothing playing" : (lastPollError || "nothing playing") });
-    await applyStatus(null);
+    // Снимаем статус только когда источник реально ответил «не играет».
+    // При сетевой ошибке (403/таймаут) статус «Слушаю …» должен остаться.
+    if (idleKnown) await applyStatus(null);
     await clearShowcaseIfIdle(cfg, idleKnown);
     return;
   }
@@ -578,7 +591,16 @@ async function withTlsRetry(fn, attempts = 3) {
   }
 }
 
-async function cmdUpload(a) {
+// steamcommunity не поддерживает параллельные запросы. Авто-заливка из опроса
+// и кнопки UI могут совпасть — операции с артом выполняем строго по очереди.
+let artworkChain = Promise.resolve();
+function artworkOp(fn) {
+  const run = artworkChain.then(fn, fn);
+  artworkChain = run.then(() => {}, () => {});
+  return run;
+}
+
+async function cmdUploadNow(a) {
   let p = a;
   if (a.json && typeof a.json === "string") {
     try {
@@ -636,7 +658,9 @@ async function cmdUpload(a) {
   return result;
 }
 
-async function cmdCleanup() {
+const cmdUpload = (a) => artworkOp(() => cmdUploadNow(a));
+
+async function cmdCleanupNow() {
   const showcase = await import("../src/showcase.js");
   const removedCount = await withTlsRetry(() =>
     withSteam(async (community) => {
@@ -655,6 +679,8 @@ async function cmdCleanup() {
   console.log(JSON.stringify({ ok: true, removed: removedCount }));
   writeState({ action: "cleanup", ok: true, error: null, removed: removedCount });
 }
+
+const cmdCleanup = () => artworkOp(() => cmdCleanupNow());
 
 // --- Демон: единственный процесс, который трогает Steam и кеш ---------------
 // Lua-бэкенд Millennium не может безопасно запускать процессы из RPC-потока
@@ -819,10 +845,19 @@ async function startDaemon() {
   }
 
   // Опрос источников и авто-заливка: сеть живёт здесь, а не в Lua.
-  setInterval(() => {
-    pollOnce().catch((e) => console.log(`[daemon] poll failed: ${e.message}`));
-  }, 15000);
-  pollOnce().catch(() => {});
+  // Защита от наложения: один опрос может ждать логин/заливку дольше 15 с.
+  let polling = false;
+  const runPoll = () => {
+    if (polling) return;
+    polling = true;
+    pollOnce()
+      .catch((e) => console.log(`[daemon] poll failed: ${e.message}`))
+      .finally(() => {
+        polling = false;
+      });
+  };
+  setInterval(runPoll, 15000);
+  runPoll();
 
   let lastId = readCommand()?.id || "";
   let busy = false;

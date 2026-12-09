@@ -26,7 +26,11 @@ local STATE_FILE = TEMP .. "\\snp-state.json"
 local PLUGIN_BEAT = TEMP .. "\\snp-plugin.beat"
 
 local seq = 0
-math.randomseed(os.time())
+-- os.clock растёт в пределах процесса Steam, поэтому после перезагрузки
+-- бэкенда в ту же секунду SESSION всё равно другой (иначе id новой команды
+-- совпадал с уже обработанной, и демон её молча игнорировал).
+local SESSION = tostring(os.clock()):gsub("[^%d]", "") .. (tostring({}):match("0x(%x+)") or "")
+math.randomseed(os.time() + (tonumber(SESSION:sub(-6)) or 0))
 
 local function q(s)
     return '"' .. tostring(s) .. '"'
@@ -364,7 +368,7 @@ end
 
 local function queue(cmd, params)
     seq = seq + 1
-    local id = tostring(os.time()) .. "-" .. tostring(seq) .. "-" .. tostring(math.random(1000, 9999))
+    local id = tostring(os.time()) .. "-" .. SESSION .. "-" .. tostring(seq) .. "-" .. tostring(math.random(1000, 9999))
     local ok = write_all(CMD_TMP, cjson.encode({ id = id, cmd = cmd, params = params or {} }))
     if not ok then return false, "cannot write command file" end
     os.remove(CMD_FILE)
@@ -446,7 +450,11 @@ local function do_extract_and_launch()
     -- snp-login.json со state=console пишет само окно входа (src/steam.js).
     if not M.root_tokens_path() then
         local st = M.login_state()
-        local fresh = st and st.ts and (os.time() * 1000 - st.ts) < 5 * 60 * 1000
+        -- Открытое окно (state=console) повторно не открываем. А вот error —
+        -- это прошлая НЕУДАЧНАЯ попытка: окно уже закрыто, даём повторить,
+        -- иначе 5 минут после ошибки окно не открывалось бы вовсе.
+        local fresh = st and st.state == "console" and st.ts
+            and (os.time() * 1000 - tonumber(st.ts)) < 5 * 60 * 1000
         if not fresh then M.open_login_window() end
     end
     return true
@@ -522,8 +530,15 @@ function M.open_login_window()
 end
 
 -- Конфиг для демона: ники, прокси и настройки витрины.
+-- Пишем через временный файл + rename: демон читает этот файл каждые 15 с и не
+-- должен увидеть полупустой JSON (иначе опрос пропускал бы трек/снимал статус).
 function M.write_config(cfg)
-    return write_all(CONFIG_FILE, cjson.encode(cfg))
+    local body = cjson.encode(cfg)
+    local tmp = CONFIG_FILE .. ".tmp"
+    if not write_all(tmp, body) then return false end
+    os.remove(CONFIG_FILE)
+    if os.rename(tmp, CONFIG_FILE) then return true end
+    return write_all(CONFIG_FILE, body)
 end
 
 -- Готовый результат опроса, который пишет демон.
