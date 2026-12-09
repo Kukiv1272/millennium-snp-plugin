@@ -55,9 +55,14 @@ function getNowPlaying()
     end
     local login = paths.login_state()
     if login then
-        return { ok = false, login = login }
+        return { ok = false, login = login, logged_in = false }
     end
-    return paths.now_playing() or { ok = false, error = "waiting for daemon" }
+    local np = paths.now_playing() or { ok = false, error = "waiting for daemon" }
+    -- Токен сохранён — вход выполнен, пункт «Вход в Steam» в настройках можно
+    -- скрыть. Если токен окажется мёртвым, демон выставит login/console, и
+    -- поле появится снова (logged_in=false).
+    np.logged_in = paths.root_tokens_path() ~= nil
+    return np
 end
 
 -- Тик: только перечитать состояние (сеть и заливка — в демоне).

@@ -25,6 +25,7 @@ interface NowPlaying {
 	source?: string;
 	error?: string;
 	login?: LoginState | null;
+	logged_in?: boolean;
 }
 
 interface ShowcaseState {
@@ -90,6 +91,7 @@ const SettingsContent = () => {
 	const [track, setTrack] = useState<NowPlaying | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [login, setLogin] = useState<LoginState | null>(null);
+	const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
 	const [state, setState] = useState<ShowcaseState | null>(null);
 	const [tick, setTick] = useState(0);
 	const [confirmClear, setConfirmClear] = useState(false);
@@ -105,6 +107,7 @@ const SettingsContent = () => {
 				if (!alive) return;
 				console.log('[snp] <- getNowPlaying', r?.ok, r?.error ?? '');
 				setLogin(r?.login ?? null);
+				setLoggedIn(r?.logged_in ?? null);
 				if (r && r.ok) {
 					setTrack(r);
 					setError(null);
@@ -204,6 +207,9 @@ const SettingsContent = () => {
 		? `${last.ok ? 'OK' : 'Ошибка'}${last.error ? `: ${last.error}` : ''}${last.removed != null ? ` · удалено: ${last.removed}` : ''}${last.reused ? ' · переиспользован арт' : ''}`
 		: 'Ещё не запускалось';
 
+	// Вход выполнен (токен сохранён, панель не просит логин) — пункт скрываем.
+	const showLogin = login !== null || loggedIn !== true;
+
 	return (
 		<>
 			<Field
@@ -226,25 +232,27 @@ const SettingsContent = () => {
 				<TextField value={lastfm ?? ''} placeholder="ник на last.fm" bShowClearAction onChange={(e) => setLastfm(e.target.value)} />
 			</Field>
 
-			<Field
-				label="Вход в Steam"
-				description={
-					loginHint ??
-					(login && login.state !== 'ok'
-						? login.state === 'console'
-							? 'Открылось окно консоли — войди там (QR или логин-пароль). После входа это сообщение пропадёт.'
-							: login.state === 'scanned'
-								? 'Отсканировано — подтверди вход в приложении'
-								: `Вход: ${login.detail || login.state}`
-						: 'Откроется окно консоли: QR-код или логин с паролем')
-				}
-				icon={<IconsModule.Settings />}
-				bottomSeparator="standard"
-			>
-				<DialogButton onClick={doOpenLogin} disabled={busy === 'login'}>
-					{login?.state === 'console' ? 'Открыть окно ещё раз' : 'Открыть окно входа'}
-				</DialogButton>
-			</Field>
+			{showLogin ? (
+				<Field
+					label="Вход в Steam"
+					description={
+						loginHint ??
+						(login && login.state !== 'ok'
+							? login.state === 'console'
+								? 'Открылось окно консоли — войди там (QR или логин-пароль). После входа это сообщение пропадёт.'
+								: login.state === 'scanned'
+									? 'Отсканировано — подтверди вход в приложении'
+									: `Вход: ${login.detail || login.state}`
+							: 'Откроется окно консоли: QR-код или логин с паролем')
+					}
+					icon={<IconsModule.Settings />}
+					bottomSeparator="standard"
+				>
+					<DialogButton onClick={doOpenLogin} disabled={busy === 'login'}>
+						{login?.state === 'console' ? 'Открыть окно ещё раз' : 'Открыть окно входа'}
+					</DialogButton>
+				</Field>
+			) : null}
 
 			<Field label="Сейчас играет" description={statusLine} icon={<IconsModule.Checkmark />} bottomSeparator="standard">
 				<DialogButton onClick={() => setTick((t) => t + 1)}>Обновить</DialogButton>
