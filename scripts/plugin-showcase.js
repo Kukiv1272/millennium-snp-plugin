@@ -312,6 +312,17 @@ async function withProxyFallback(fn, proxy) {
   }
 }
 
+// Для хостов, которые из РФ не открываются напрямую (api.listenbrainz.org
+// отдаёт ECONNRESET), — сначала прокси, если он найден, иначе напрямую.
+async function withProxyFirst(fn, proxy) {
+  if (proxy) {
+    try {
+      return await fn(proxy);
+    } catch {}
+  }
+  return fn(null);
+}
+
 // Пауза/остановка: убираем арты бота с витрины один раз за «тихий» период.
 // Трогаем витрину только если источник реально ответил «не играет»: сетевая
 // ошибка (403/таймаут) не должна сносить арт.
@@ -345,6 +356,28 @@ async function pollOnce() {
       idleKnown = true;
     } catch (e) {
       lastPollError = `stats.fm: ${e.message}`;
+    }
+  }
+  // ListenBrainz — второй источник. Спрашиваем, только если stats.fm не дал
+  // играющий трек: там бывают и «сейчас играет», и недавние прослушивания
+  // (в том числе импорт из last.fm). Недавний трек идёт как пауза.
+  if (cfg.listenbrainz_username && !(track && track.playing)) {
+    try {
+      const { pollListenbrainz } = await import("../src/listenbrainz.js");
+      const lb = await withProxyFirst(
+        (p) => pollListenbrainz(cfg.listenbrainz_username, fetchJson, p),
+        proxy
+      );
+      if (lb && (lb.playing || !track)) track = lb;
+      if (lb) {
+        lastPollError = "";
+        idleKnown = true;
+      } else if (!cfg.statsfm_username) {
+        idleKnown = true; // источник ответил, просто ничего свежего нет
+      }
+    } catch (e) {
+      if (!track) lastPollError = `ListenBrainz: ${e.message}`;
+      console.log(`[daemon] ListenBrainz: ${e.message}`);
     }
   }
   if (track && track.playing) {

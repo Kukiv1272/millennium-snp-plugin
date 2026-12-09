@@ -79,6 +79,7 @@ const DEDUP_OPTIONS = [
 
 const SettingsContent = () => {
 	const [statsfm, setStatsfm] = usePluginConfig<string>('statsfm_username');
+	const [listenbrainz, setListenbrainz] = usePluginConfig<string>('listenbrainz_username');
 
 	const [enabled, setEnabled] = usePluginConfig<boolean>('showcase_enabled');
 	const [type, setType] = usePluginConfig<number>('showcase_type');
@@ -119,7 +120,7 @@ const SettingsContent = () => {
 		return () => {
 			alive = false;
 		};
-	}, [tick, statsfm]);
+	}, [tick, statsfm, listenbrainz]);
 
 	// Состояние витрины и кеша
 	const refreshState = () => {
@@ -219,6 +220,16 @@ const SettingsContent = () => {
 				childrenLayout="below"
 			>
 				<TextField value={statsfm ?? ''} placeholder="ник на stats.fm" bShowClearAction onChange={(e) => setStatsfm(e.target.value)} />
+			</Field>
+
+			<Field
+				label="ListenBrainz username"
+				description="Второй источник: «сейчас играет» и прослушивания за последние 30 минут"
+				icon={<IconsModule.Settings />}
+				bottomSeparator="standard"
+				childrenLayout="below"
+			>
+				<TextField value={listenbrainz ?? ''} placeholder="ник на listenbrainz.org" bShowClearAction onChange={(e) => setListenbrainz(e.target.value)} />
 			</Field>
 
 			{showLogin ? (
