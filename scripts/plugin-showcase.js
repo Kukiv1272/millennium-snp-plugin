@@ -323,6 +323,23 @@ async function withProxyFirst(fn, proxy) {
   return fn(null);
 }
 
+// --- Cooldown недоступных источников -----------------------------------------
+// Если источник лежит (прокси без транзита, хост блокирован), каждый тик упирается
+// в таймауты и растягивает опрос до 30–40 с: статус не обновляется, заливки стоят,
+// а при паузе так продолжается бесконечно («сидит в ожидании — всё умирает»).
+// После первой ошибки источник замораживаем на LB_RETRY_AFTER и ходим туда
+// только раз в этот интервал, между попытками считаем его «ничего не отвечает».
+const LB_RETRY_AFTER = 5 * 60 * 1000;
+let lbBlockedUntil = 0;
+
+function lbAvailable() {
+  return Date.now() >= lbBlockedUntil;
+}
+
+function lbMarkBlocked() {
+  lbBlockedUntil = Date.now() + LB_RETRY_AFTER;
+}
+
 // Пауза/остановка: убираем арты бота с витрины один раз за «тихий» период.
 // Трогаем витрину только если источник реально ответил «не играет»: сетевая
 // ошибка (403/таймаут) не должна сносить арт.
@@ -361,7 +378,9 @@ async function pollOnce() {
   // ListenBrainz — второй источник. Спрашиваем, только если stats.fm не дал
   // играющий трек: там бывают и «сейчас играет», и недавние прослушивания
   // (в том числе импорт из last.fm). Недавний трек идёт как пауза.
-  if (cfg.listenbrainz_username && !(track && track.playing)) {
+  // После таймаута источник на cooldown: без этого каждый тик упирался в
+  // 20–40 с блокировки, и при паузе плагин выглядел «умершим».
+  if (cfg.listenbrainz_username && lbAvailable() && !(track && track.playing)) {
     try {
       const { pollListenbrainz } = await import("../src/listenbrainz.js");
       const lb = await withProxyFirst(
@@ -376,8 +395,13 @@ async function pollOnce() {
         idleKnown = true; // источник ответил, просто ничего свежего нет
       }
     } catch (e) {
-      if (!track) lastPollError = `ListenBrainz: ${e.message}`;
-      console.log(`[daemon] ListenBrainz: ${e.message}`);
+      // Таймаут/сеть = источник недоступен: не дёргаем его 5 минут.
+      if (/timeout|aborted|ECONN|ETIMEDOUT|EHOSTUNREACH|ECONNRESET/i.test(String(e?.message))) {
+        lbMarkBlocked();
+        console.log(`[daemon] ListenBrainz unavailable (${e.message}), retry in ${LB_RETRY_AFTER / 60000} min`);
+      } else if (!track) {
+        lastPollError = `ListenBrainz: ${e.message}`;
+      }
     }
   }
   if (track && track.playing) {
@@ -884,10 +908,12 @@ async function startDaemon() {
       process.exit(0);
     }
     // Steam закрыли (плагин перестал слать heartbeat) — чистим витрину,
-    // если включено, снимаем статус и выходим. Порог 90 с: перезагрузка
-    // Steam UI кратковременно останавливает heartbeat, но не настолько.
+    // если включено, снимаем статус и выходим. Порог 10 минут: heartbeat
+    // обновляют только RPC, а Millennium подолгу «спит» UI при неактивном
+    // окне Steam (подтверждено: beat старел на десятки минут при живом Steam).
+    // Раньше через 90 с демон выходил, и плагин «умирал» до открытия настроек.
     const pluginBeat = readNum(PLUGIN_BEAT_FILE);
-    if (pluginBeat && Date.now() - pluginBeat > 90000) {
+    if (pluginBeat && Date.now() - pluginBeat > 10 * 60 * 1000) {
       const cfg = readConfig() || {};
       try {
         if (sessionMod) sessionMod.clearNowPlaying();
