@@ -167,6 +167,25 @@ function readConfig() {
 }
 
 async function fetchJson(url, proxy, timeoutMs = 10000) {
+  // socks5:// через undici не идёт (ProxyAgent только http) — идём через node:https
+  // с SocksProxyAgent; http-прокси — обычный fetch с ProxyAgent.
+  if (proxy && /^socks5:/i.test(proxy)) {
+    const https = await import("node:https");
+    const { SocksProxyAgent } = await import("socks-proxy-agent");
+    const agent = new SocksProxyAgent(proxy);
+    const body = await new Promise((resolve, reject) => {
+      const req = https.get(url, { agent, headers: { "User-Agent": "millennium-snp-plugin" }, timeout: timeoutMs }, (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString("utf8") }));
+      });
+      req.on("timeout", () => req.destroy(new Error("timeout")));
+      req.on("error", reject);
+    });
+    if (body.status !== 200) throw new Error(`HTTP ${body.status}`);
+    return JSON.parse(body.text);
+  }
+
   const opts = { signal: AbortSignal.timeout(timeoutMs), headers: { "User-Agent": "millennium-snp-plugin" } };
   if (proxy) {
     const { ProxyAgent } = await import("undici");
@@ -240,7 +259,10 @@ function saveLastTrack(track) {
 // Настройки прокси в UI нет: если прямой доступ к stats.fm или Steam-загрузке
 // не работает, ищем живой локальный прокси (v2rayN/clash и подобные) и ходим
 // через него. Порядок: переменные окружения -> типовые локальные порты.
-const PROXY_PORTS = [10809, 10808, 7890, 7897, 1080, 2080, 8889];
+// 10808 — SOCKS5-порт v2rayN: у него часто другой выходной IP, и некоторые хосты
+// (например, api.listenbrainz.org с антиботом) открываются только через него.
+const PROXY_PORTS = [10809, "socks5://127.0.0.1:10808", 7890, 7897, 1080, 2080, 8889];
+const SOCKS_PORT = 10808; // SOCKS5-порт v2rayN: обход антибота для ListenBrainz
 let proxyCache = { at: 0, url: null };
 
 function normalizeProxy(raw) {
@@ -276,7 +298,10 @@ async function detectProxy() {
     const v = normalizeProxy(process.env[key]);
     if (v) candidates.push(v);
   }
-  for (const port of PROXY_PORTS) candidates.push(`http://127.0.0.1:${port}`);
+  for (const port of PROXY_PORTS) {
+    // строка вида "socks5://127.0.0.1:10808" — готовый URL, число — HTTP-порт
+    candidates.push(typeof port === "string" ? port : `http://127.0.0.1:${port}`);
+  }
 
   for (const url of [...new Set(candidates)]) {
     let host = "127.0.0.1";
@@ -284,7 +309,7 @@ async function detectProxy() {
     try {
       const u = new URL(url);
       host = u.hostname;
-      port = Number(u.port) || (u.protocol === "https:" ? 443 : 80);
+      port = Number(u.port) || (u.protocol === "https:" || u.protocol === "socks5:" ? 443 : 80);
     } catch {
       continue;
     }
@@ -458,13 +483,31 @@ async function pollOnce() {
   // (в том числе импорт из last.fm). Недавний трек идёт как пауза.
   // После таймаута источник на cooldown: без этого каждый тик упирался в
   // 20–40 с блокировки, и при паузе плагин выглядел «умершим».
+  //
+  // У LB антибот на датацентровых IP: через http-прокси (10809) отдаёт
+  // «Verifying your browser», а через SOCKS-порт (10808) — другой выходной IP,
+  // и API отвечает. Поэтому для LB порядок прокси свой: socks5 -> http -> direct.
   if (cfg.listenbrainz_username && lbAvailable() && !(track && track.playing)) {
     try {
       const { pollListenbrainz } = await import("../src/listenbrainz.js");
-      const lb = await withProxyFirst(
-        (p) => pollListenbrainz(cfg.listenbrainz_username, fetchJson, p),
-        proxy
-      );
+      const socks = `socks5://127.0.0.1:${SOCKS_PORT}`;
+      const candidates = [];
+      if (await tcpAlive("127.0.0.1", SOCKS_PORT)) candidates.push(socks);
+      if (proxy && proxy !== socks) candidates.push(proxy);
+      candidates.push(""); // напрямую
+      let lb = null;
+      let lastErr = null;
+      for (const p of candidates) {
+        try {
+          lb = await pollListenbrainz(cfg.listenbrainz_username, fetchJson, p);
+          lastErr = null;
+          if (p !== proxy && p) console.log(`[proxy] LB via ${p}`);
+          break;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      if (lastErr) throw lastErr;
       lbTested = true;
       if (lb && (lb.playing || !track)) track = lb;
       if (lb) {
