@@ -290,7 +290,7 @@ const SettingsContent = () => {
 			{/* --- Дополнительно (свёрнуто по умолчанию) -------------------------- */}
 			<Field bottomSeparator={showAdvanced ? 'standard' : 'thick'}>
 				<DialogButton onClick={() => setShowAdvanced((v) => !v)}>
-					{showAdvanced ? '▴ Скрыть дополнительные настройки' : '▾ Дополнительные настройки'}
+					{showAdvanced ? 'Свернуть' : 'Дополнительно'}
 				</DialogButton>
 			</Field>
 
