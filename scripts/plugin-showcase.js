@@ -426,11 +426,11 @@ async function resolveCover(track, proxy) {
     return track; // закешированный «мимо»
   }
 
-  // term: artist + album точнее; без album — artist + title
+  // Терм «только album» убрал: слово типа «CLAY» матчит чужие релизы, и плагин
+  // рисует чужую обложку. Ищем только по термам с исполнителем.
   const terms = [];
   if (artist && track.album) terms.push(`${artist} ${track.album}`);
   if (artist && title) terms.push(`${artist} ${title}`);
-  if (track.album) terms.push(track.album);
 
   for (const term of terms) {
     try {
