@@ -49,8 +49,8 @@ const POLL_MS = 15000;
 const TICK_MS = 30000;
 
 function fmtBytes(n: number): string {
-	if (!n) return '0 Б';
-	const units = ['Б', 'КБ', 'МБ', 'ГБ'];
+	if (!n) return '0 ╨С';
+	const units = ['╨С', '╨Ъ╨С', '╨Ь╨С', '╨У╨С'];
 	let v = n;
 	let i = 0;
 	while (v >= 1024 && i < units.length - 1) {
@@ -61,19 +61,19 @@ function fmtBytes(n: number): string {
 }
 
 const TYPE_OPTIONS = [
-	{ data: 22, label: 'Избранная иллюстрация (одна большая)' },
-	{ data: 13, label: 'Витрина иллюстраций (2×2)' },
+	{ data: 22, label: '╨Ш╨╖╨▒╤А╨░╨╜╨╜╨░╤П ╨╕╨╗╨╗╤О╤Б╤В╤А╨░╤Ж╨╕╤П (╨╛╨┤╨╜╨░ ╨▒╨╛╨╗╤М╤И╨░╤П)' },
+	{ data: 13, label: '╨Т╨╕╤В╤А╨╕╨╜╨░ ╨╕╨╗╨╗╤О╤Б╤В╤А╨░╤Ж╨╕╨╣ (2├Ч2)' },
 ];
 
 const STRETCH_OPTIONS = [
-	{ data: 'wide', label: 'Горизонтально (баннер)' },
-	{ data: 'vertical', label: 'Вертикально' },
-	{ data: 'none', label: 'Обычная карточка' },
+	{ data: 'wide', label: '╨У╨╛╤А╨╕╨╖╨╛╨╜╤В╨░╨╗╤М╨╜╨╛ (╨▒╨░╨╜╨╜╨╡╤А)' },
+	{ data: 'vertical', label: '╨Т╨╡╤А╤В╨╕╨║╨░╨╗╤М╨╜╨╛' },
+	{ data: 'none', label: '╨Ю╨▒╤Л╤З╨╜╨░╤П ╨║╨░╤А╤В╨╛╤З╨║╨░' },
 ];
 
 const DEDUP_OPTIONS = [
-	{ data: 'album', label: 'По альбому (реже заливки)' },
-	{ data: 'track', label: 'По треку (всегда актуально)' },
+	{ data: 'album', label: '╨Я╨╛ ╨░╨╗╤М╨▒╨╛╨╝╤Г (╤А╨╡╨╢╨╡ ╨╖╨░╨╗╨╕╨▓╨║╨╕)' },
+	{ data: 'track', label: '╨Я╨╛ ╤В╤А╨╡╨║╤Г (╨▓╤Б╨╡╨│╨┤╨░ ╨░╨║╤В╤Г╨░╨╗╤М╨╜╨╛)' },
 ];
 
 
@@ -87,6 +87,7 @@ const SettingsContent = () => {
 	const [slot, setSlot] = usePluginConfig<string>('showcase_slot');
 	const [dedup, setDedup] = usePluginConfig<string>('showcase_dedup');
 	const [clearOnExit, setClearOnExit] = usePluginConfig<boolean>('showcase_clear_on_exit');
+	const [statusEnabled, setStatusEnabled] = usePluginConfig<boolean>('status_enabled');
 
 	const [track, setTrack] = useState<NowPlaying | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -97,8 +98,9 @@ const SettingsContent = () => {
 	const [confirmClear, setConfirmClear] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [loginHint, setLoginHint] = useState<string | null>(null);
+	const [showAdvanced, setShowAdvanced] = useState(false);
 
-	// Текущий трек
+	// ╨в╨╡╨║╤Г╤Й╨╕╨╣ ╤В╤А╨╡╨║
 	useEffect(() => {
 		let alive = true;
 		console.log('[snp] -> getNowPlaying');
@@ -122,7 +124,7 @@ const SettingsContent = () => {
 		};
 	}, [tick, statsfm, listenbrainz]);
 
-	// Состояние витрины и кеша
+	// ╨б╨╛╤Б╤В╨╛╤П╨╜╨╕╨╡ ╨▓╨╕╤В╤А╨╕╨╜╤Л ╨╕ ╨║╨╡╤И╨░
 	const refreshState = () => {
 		console.log('[snp] -> getShowcaseState');
 		Promise.resolve(backend.getShowcaseState() as unknown as Promise<ShowcaseState>)
@@ -144,7 +146,7 @@ const SettingsContent = () => {
 		return () => clearInterval(id);
 	}, []);
 
-	// Очистка подтверждения через 3 секунды
+	// ╨Ю╤З╨╕╤Б╤В╨║╨░ ╨┐╨╛╨┤╤В╨▓╨╡╤А╨╢╨┤╨╡╨╜╨╕╤П ╤З╨╡╤А╨╡╨╖ 3 ╤Б╨╡╨║╤Г╨╜╨┤╤Л
 	useEffect(() => {
 		if (!confirmClear) return;
 		const id = setTimeout(() => setConfirmClear(false), 3000);
@@ -185,33 +187,34 @@ const SettingsContent = () => {
 		setBusy('login');
 		setLoginHint(null);
 		Promise.resolve(backend.openLogin() as unknown as Promise<{ ok: boolean }>)
-			.then((r) => setLoginHint(r?.ok ? 'Окно входа открыто — войди в нём' : 'Не удалось открыть окно'))
-			.catch(() => setLoginHint('Кнопка заработает после перезапуска Steam'))
+			.then((r) => setLoginHint(r?.ok ? '╨Ю╨║╨╜╨╛ ╨▓╤Е╨╛╨┤╨░ ╨╛╤В╨║╤А╤Л╤В╨╛ тАФ ╨▓╨╛╨╣╨┤╨╕ ╨▓ ╨╜╤С╨╝' : '╨Э╨╡ ╤Г╨┤╨░╨╗╨╛╤Б╤М ╨╛╤В╨║╤А╤Л╤В╤М ╨╛╨║╨╜╨╛'))
+			.catch(() => setLoginHint('╨Ъ╨╜╨╛╨┐╨║╨░ ╨╖╨░╤А╨░╨▒╨╛╤В╨░╨╡╤В ╨┐╨╛╤Б╨╗╨╡ ╨┐╨╡╤А╨╡╨╖╨░╨┐╤Г╤Б╨║╨░ Steam'))
 			.finally(() => setBusy(null));
 	};
 
 	const statusLine = login
 		? login.state === 'console'
-			? 'Вход: войди в открывшемся окне консоли'
+			? '╨Т╤Е╨╛╨┤: ╨▓╨╛╨╣╨┤╨╕ ╨▓ ╨╛╤В╨║╤А╤Л╨▓╤И╨╡╨╝╤Б╤П ╨╛╨║╨╜╨╡ ╨║╨╛╨╜╤Б╨╛╨╗╨╕'
 			: login.state === 'scanned'
-				? 'Вход: отсканировано, подтверди в приложении'
+				? '╨Т╤Е╨╛╨┤: ╨╛╤В╤Б╨║╨░╨╜╨╕╤А╨╛╨▓╨░╨╜╨╛, ╨┐╨╛╨┤╤В╨▓╨╡╤А╨┤╨╕ ╨▓ ╨┐╤А╨╕╨╗╨╛╨╢╨╡╨╜╨╕╨╕'
 				: login.state === 'error'
-					? `Вход: ${login.detail || 'ошибка'}`
-					: `Вход: ${login.state}`
+					? `╨Т╤Е╨╛╨┤: ${login.detail || '╨╛╤И╨╕╨▒╨║╨░'}`
+					: `╨Т╤Е╨╛╨┤: ${login.state}`
 		: track
-			? `${track.playing ? 'Играет' : 'Пауза'} · ${track.artist} — ${track.title}${track.source ? ` · ${track.source}` : ''}`
-			: (error ?? 'Загрузка...');
+			? `${track.playing ? '╨Ш╨│╤А╨░╨╡╤В' : '╨Я╨░╤Г╨╖╨░'} ┬╖ ${track.artist} тАФ ${track.title}${track.source ? ` ┬╖ ${track.source}` : ''}`
+			: (error ?? '╨Ч╨░╨│╤А╤Г╨╖╨║╨░...');
 
 	const last = state?.last;
 	const lastLine = last?.ts
-		? `${last.ok ? 'OK' : 'Ошибка'}${last.error ? `: ${last.error}` : ''}${last.removed != null ? ` · удалено: ${last.removed}` : ''}${last.reused ? ' · переиспользован арт' : ''}`
-		: 'Ещё не запускалось';
+		? `${last.ok ? 'OK' : '╨Ю╤И╨╕╨▒╨║╨░'}${last.error ? `: ${last.error}` : ''}${last.removed != null ? ` ┬╖ ╤Г╨┤╨░╨╗╨╡╨╜╨╛: ${last.removed}` : ''}${last.reused ? ' ┬╖ ╨┐╨╡╤А╨╡╨╕╤Б╨┐╨╛╨╗╤М╨╖╨╛╨▓╨░╨╜ ╨░╤А╤В' : ''}`
+		: '╨Х╤Й╤С ╨╜╨╡ ╨╖╨░╨┐╤Г╤Б╨║╨░╨╗╨╛╤Б╤М';
 
-	// Вход выполнен (токен сохранён, панель не просит логин) — пункт скрываем.
+	// ╨Т╤Е╨╛╨┤ ╨▓╤Л╨┐╨╛╨╗╨╜╨╡╨╜ (╤В╨╛╨║╨╡╨╜ ╤Б╨╛╤Е╤А╨░╨╜╤С╨╜, ╨┐╨░╨╜╨╡╨╗╤М ╨╜╨╡ ╨┐╤А╨╛╤Б╨╕╤В ╨╗╨╛╨│╨╕╨╜) тАФ ╨┐╤Г╨╜╨║╤В ╤Б╨║╤А╤Л╨▓╨░╨╡╨╝.
 	const showLogin = login !== null || loggedIn !== true;
 
 	return (
 		<>
+			{/* --- Основное ------------------------------------------------------ */}
 			<Field
 				label="stats.fm username"
 				description="Источник текущего трека"
@@ -254,6 +257,24 @@ const SettingsContent = () => {
 				</Field>
 			) : null}
 
+			<Field
+				label="Витрина профиля"
+				description="Показывать карточку трека в витрине профиля"
+				icon={<IconsModule.Settings />}
+				bottomSeparator="standard"
+			>
+				<Toggle value={enabled === true} onChange={setEnabled} />
+			</Field>
+
+			<Field
+				label="Статус «Играет в …»"
+				description="Показывать трек в статусе профиля"
+				icon={<IconsModule.Checkmark />}
+				bottomSeparator="standard"
+			>
+				<Toggle value={statusEnabled !== false} onChange={(v) => setStatusEnabled(v)} />
+			</Field>
+
 			<Field label="Сейчас играет" description={statusLine} icon={<IconsModule.Checkmark />} bottomSeparator="standard">
 				<DialogButton onClick={() => setTick((t) => t + 1)}>Обновить</DialogButton>
 			</Field>
@@ -266,16 +287,14 @@ const SettingsContent = () => {
 				/>
 			) : null}
 
-			<Field
-				label="Витрина профиля"
-				description="Заливать карточку трека в витрину через нод-скрипт бота"
-				icon={<IconsModule.Settings />}
-				bottomSeparator={enabled ? 'standard' : 'thick'}
-			>
-				<Toggle value={enabled === true} onChange={setEnabled} />
+			{/* --- Дополнительно (свёрнуто по умолчанию) -------------------------- */}
+			<Field bottomSeparator={showAdvanced ? 'standard' : 'thick'}>
+				<DialogButton onClick={() => setShowAdvanced((v) => !v)}>
+					{showAdvanced ? '▴ Скрыть дополнительные настройки' : '▾ Дополнительные настройки'}
+				</DialogButton>
 			</Field>
 
-			{enabled ? (
+			{showAdvanced ? (
 				<>
 					<Field label="Тип витрины" bottomSeparator="standard">
 						<Dropdown
@@ -332,18 +351,28 @@ const SettingsContent = () => {
 							{busy === 'cleanup' ? '...' : 'Очистить витрину'}
 						</DialogButton>
 					</Field>
+
+					<Field
+						label="Кеш карточек"
+						description={state ? `${fmtBytes(state.cache_bytes)} · ${state.cache_files} файлов${state.daemon ? '' : ' · демон не запущен'}` : '...'}
+						bottomSeparator="standard"
+					>
+						<DialogButton onClick={doClearCache} disabled={busy === 'cache'}>
+							{confirmClear ? 'Точно удалить?' : 'Очистить кеш'}
+						</DialogButton>
+					</Field>
+
+					<Field
+						label="Повторный вход в Steam"
+						description="Открыть окно входа заново (QR или логин-пароль)"
+						bottomSeparator="thick"
+					>
+						<DialogButton onClick={doOpenLogin} disabled={busy === 'login'}>
+							{busy === 'login' ? '...' : 'Открыть окно входа'}
+						</DialogButton>
+					</Field>
 				</>
 			) : null}
-
-			<Field
-				label="Кеш карточек"
-				description={state ? `${fmtBytes(state.cache_bytes)} · ${state.cache_files} файлов${state.daemon ? '' : ' · демон не запущен'}` : '...'}
-				bottomSeparator="standard"
-			>
-				<DialogButton onClick={doClearCache} disabled={busy === 'cache'}>
-					{confirmClear ? 'Точно удалить?' : 'Очистить кеш'}
-				</DialogButton>
-			</Field>
 
 		</>
 	);

@@ -31,6 +31,7 @@ local function push_config()
     paths.write_config({
         statsfm_username = cfg("statsfm_username", ""),
         listenbrainz_username = cfg("listenbrainz_username", ""),
+        status_enabled = millennium.config.get("status_enabled") ~= false,
         tokens_path = paths.root_tokens_path(),
         cache_dir = cache_dir(),
         showcase = {

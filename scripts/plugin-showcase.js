@@ -358,8 +358,7 @@ async function clearShowcaseIfIdle(cfg, idleKnown) {
 async function pollOnce() {
   applyCacheConfig();
   loadLastTrack();
-  const cfg = readConfig();
-  // Конфиг пишется бэкендом отдельным файлом. Если прочитать не удалось
+  const cfg = readConfig();  // Конфиг пишется бэкендом отдельным файлом. Если прочитать не удалось
   // (файла ещё нет или попали в момент записи) — не трогаем статус и витрину,
   // иначе один неудачный опрос снимал бы «Слушаю …».
   if (!cfg) return;
@@ -421,13 +420,13 @@ async function pollOnce() {
     writeNowPlaying({ ok: false, error: idleKnown ? "nothing playing" : (lastPollError || "nothing playing") });
     // Снимаем статус только когда источник реально ответил «не играет».
     // При сетевой ошибке (403/таймаут) статус «Слушаю …» должен остаться.
-    if (idleKnown) await applyStatus(null);
+    if (idleKnown) await applyStatus(null, cfg.status_enabled !== false);
     await clearShowcaseIfIdle(cfg, idleKnown);
     return;
   }
 
   writeNowPlaying(display);
-  await applyStatus(display);
+  await applyStatus(display, cfg.status_enabled !== false);
 
   const sc = cfg.showcase || {};
   if (!display.playing) {
@@ -549,7 +548,18 @@ function formatStatus(track) {
     .trim();
 }
 
-async function applyStatus(track) {
+async function applyStatus(track, enabled = true) {
+  // Статус выключен в настройках: гасим, если раньше ставили, и выходим.
+  if (!enabled) {
+    if (lastStatusText === null || !sessionMod) return;
+    try {
+      sessionMod.clearNowPlaying();
+      lastStatusText = null;
+      lastStatusAt = 0;
+      console.log("[status] cleared (disabled)");
+    } catch {}
+    return;
+  }
   if (!track || !track.title || track.playing === false) {
     if (lastStatusText === null || !sessionMod) return;
     try {
