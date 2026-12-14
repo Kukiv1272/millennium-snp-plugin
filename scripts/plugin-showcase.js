@@ -361,9 +361,25 @@ async function clearShowcaseIfIdle(cfg, idleKnown) {
 }
 
 // --- Резолв обложки для треков без готового URL (ListenBrainz без mbid) ------
-// Единственный стабильно доступный источник без ключа — iTunes Search API.
-// Для русскоязычного контента результатов часто нет, тогда остаётся заглушка-градиент.
+// Два бесплатных источника без ключей, доступных из РФ:
+// 1. iTunes Search — напрямую; лучше всего покрывает русскоязычный контент.
+// 2. Deezer — только через прокси (напрямую TLS-таймаут), лучше покрывает
+//    зарубежные релизы и игровые OST. Ищем после iTunes, если тот промахнулся.
 const itunesCoverCache = new Map(); // "artist|album|title" -> url | ""
+
+async function deezerCover(term, proxy) {
+  if (!proxy) return ""; // без прокси Deezer недоступен, не тратим таймаут
+  try {
+    const j = await fetchJson(
+      `https://api.deezer.com/search/album?limit=1&q=${encodeURIComponent(term)}`,
+      proxy,
+      8000
+    );
+    return j?.data?.[0]?.cover_big || j?.data?.[0]?.cover_medium || "";
+  } catch {
+    return "";
+  }
+}
 
 async function resolveCover(track, proxy) {
   if (track.coverUrl) return track;
@@ -403,6 +419,17 @@ async function resolveCover(track, proxy) {
       break; // сеть/прокси лежат — не долбим остальные термы
     }
   }
+
+  // iTunes мимо — пробуем Deezer (те же термы, через прокси).
+  for (const term of terms) {
+    const url = await deezerCover(term, proxy);
+    if (url) {
+      itunesCoverCache.set(key, url);
+      console.log(`[cover] deezer: ${term.slice(0, 40)}`);
+      return { ...track, coverUrl: url };
+    }
+  }
+
   itunesCoverCache.set(key, ""); // «мимо» — больше не ищем для этого трека
   return track;
 }
