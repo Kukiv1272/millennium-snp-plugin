@@ -7,24 +7,12 @@ import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
 import { config } from "./config.js";
 import { t } from "./i18n.js";
 
-// Track card for the artwork showcase. Three layouts (config.showcase.stretch):
-// - none (default): portrait 630x800, square cover on blurred backdrop
-// - wide (SHOWCASE_STRETCH=wide): banner 2400x800, cover left / text right,
-//   uploaded with fake dims (image_width=999999, image_height=1) so Steam
-//   stretches it full-width.
-// - vertical (SHOWCASE_STRETCH=vertical): tall 630x1200, cover on top / text
-//   below, uploaded with image_width=1, image_height=999999 so Steam stretches
-//   it to the full showcase height.
-// Covers are cached on disk (cache/covers/<hash>.img), generated cards too
-// (cache/cards/<hash>.png) — repeated tracks reuse cached files.
 
-// Версия дизайна карточки: участвует в ключе кэша и в ключе альбома —
-// после изменения дизайна карточки перерисовываются и перезаливаются.
+
+
 export const CARD_VERSION = "v7";
 
-// Кеш по умолчанию — рядом с ботом (cache/covers, cache/cards). Плагин
-// Millennium переназначает его через SNP_CACHE_DIR в <millennium>\cache\snp,
-// чтобы путь не зависел от места установки Steam/Millennium.
+
 const CACHE_BASE =
   process.env.SNP_CACHE_DIR || fileURLToPath(new URL("../cache/", import.meta.url));
 const CACHE_DIR = path.join(CACHE_BASE, "covers");
@@ -35,13 +23,9 @@ function coverCachePath(url) {
   return path.join(CACHE_DIR, `${hash}.img`);
 }
 
-// Returns Buffer of the cover image, downloading once and caching by URL.
-// Some CDNs (i.scdn.co) may be unreachable directly — falls back to the
-// images.weserv.nl image proxy.
-// A placeholder cover (grey square with a music note) is rejected: for such
-// covers we return null and the card renders on a plain gradient instead.
+
 const PLACEHOLDER_COVER_HASHES = new Set([
-  "2a96cbd8b46e442fc41c2b86b821562f", // classic grey + note
+  "2a96cbd8b46e442fc41c2b86b821562f", 
 ]);
 
 function isPlaceholderUrl(url) {
@@ -50,8 +34,8 @@ function isPlaceholderUrl(url) {
 }
 
 async function fetchCover(url) {
-  if (isPlaceholderUrl(url)) return null; // заглушка — карточка рисует градиент без ноты
-  // Локальный файл (DEFAULT_COVER может быть путём на диске) — читаем напрямую
+  if (isPlaceholderUrl(url)) return null; 
+  
   if (!/^https?:/i.test(url)) {
     try {
       return fs.readFileSync(url);
@@ -72,8 +56,8 @@ async function fetchCover(url) {
       break;
     } catch (e) {
       console.error(`[card] ${t("card_cover_attempt_failed", { message: e.message })}`);
-      // EPROTO "invalid session id" — баг переиспользования TLS-сессии (Node/прокси/антивирус).
-      // Повторяем ту же ссылку с принудительно новой TLS-сессией.
+      
+      
       try {
         buf = await fetchBuffer(candidate, true);
         break;
@@ -91,9 +75,7 @@ async function fetchCover(url) {
   return buf;
 }
 
-// Прямая загрузка по https. Баг "invalid session id" (EPROTO) — это
-// переиспользование TLS-сессии (Node/прокси/антивирус), поэтому агенту
-// запрещаем кэшировать сессии, каждый запрос идёт с новым рукопожатием.
+
 function fetchBuffer(url, insecure = false) {
   return new Promise((resolve, reject) => {
     const agent = new https.Agent({
@@ -117,20 +99,18 @@ function fetchBuffer(url, insecure = false) {
   });
 }
 
-// Шрифтовая система: регистрируем все языковые шрифты Windows и выбираем
-// подходящий под текст трека. Arial не содержит CJK-глифов — без этого
-// японские/китайские/корейские названия превращаются в квадраты.
+
 const FONT_FILES = [
-  ["C:\\Windows\\Fonts\\arialbd.ttf", "ArialB"], // латиница/кириллица, жирный
+  ["C:\\Windows\\Fonts\\arialbd.ttf", "ArialB"], 
   ["C:\\Windows\\Fonts\\arial.ttf", "Arial"],
-  ["C:\\Windows\\Fonts\\YuGothB.ttc", "YuGothB"], // японский, жирный
-  ["C:\\Windows\\Fonts\\YuGothM.ttc", "YuGothM"], // японский, обычный
-  ["C:\\Windows\\Fonts\\msyhbd.ttc", "CJK-B"], // китайский (упр.), жирный
+  ["C:\\Windows\\Fonts\\YuGothB.ttc", "YuGothB"], 
+  ["C:\\Windows\\Fonts\\YuGothM.ttc", "YuGothM"], 
+  ["C:\\Windows\\Fonts\\msyhbd.ttc", "CJK-B"], 
   ["C:\\Windows\\Fonts\\msyh.ttc", "CJK"],
-  ["C:\\Windows\\Fonts\\msjhbd.ttc", "CJK-TC-B"], // китайский (трад.)
-  ["C:\\Windows\\Fonts\\malgunbd.ttf", "Korean-B"], // корейский, жирный
+  ["C:\\Windows\\Fonts\\msjhbd.ttc", "CJK-TC-B"], 
+  ["C:\\Windows\\Fonts\\malgunbd.ttf", "Korean-B"], 
   ["C:\\Windows\\Fonts\\malgun.ttf", "Korean"],
-  ["C:\\Windows\\Fonts\\seguiemj.ttf", "Emoji"], // эмодзи
+  ["C:\\Windows\\Fonts\\seguiemj.ttf", "Emoji"], 
   ["C:\\Windows\\Fonts\\segoeuib.ttf", "SegoeB"],
   ["C:\\Windows\\Fonts\\segoeui.ttf", "Segoe"],
 ];
@@ -147,15 +127,13 @@ function registerFonts() {
   }
 }
 
-// Порядок предпочтения шрифтов для строки; возвращает первый зарегистрированный
+
 function pickFont(candidates) {
   for (const alias of candidates) if (registeredFonts.has(alias)) return alias;
   return registeredFonts.has("ArialB") ? "ArialB" : [...registeredFonts][0] || "sans-serif";
 }
 
-// Определяем "самый сложный" сценарий в строке: кана -> японский, хангыль ->
-// корейский, идеографы -> китайский, кириллица -> Arial. Latin-дополнение у
-// CJK-шрифтов есть, так что смешанные строки покрываются.
+
 function fontFor(text, bold = true) {
   const s = /[\u3040-\u30ff\u31f0-\u31ff]/.test(text)
     ? "ja"
@@ -176,8 +154,7 @@ function fontFor(text, bold = true) {
   }
 }
 
-// Строка ctx.font: основное семейство по скрипту + запасные зарегистрированные.
-// Skia использует список как fallback-цепочку для отдельных глифов.
+
 function fontStack(primary, sizePx, bold = true) {
   const others = [...registeredFonts].filter((a) => a !== primary && !/Emoji/.test(a));
   const quoted = [primary, ...others].map((a) => `"${a}"`).join(", ");
@@ -194,7 +171,7 @@ export async function generateCard(track) {
     try {
       const buf = await fetchCover(track.coverUrl);
       if (buf) img = await loadImage(buf);
-      // buf === null — заглушка-нота: рисуем карточку на градиенте без ноты
+      
     } catch (e) {
       console.error(`[card] ${t("card_cover_failed", { message: e.message })}`);
     }
@@ -216,8 +193,7 @@ export async function generateCard(track) {
   return canvas.toBuffer("image/png");
 }
 
-// Фон: размытая обложка на весь холст + затемняющий градиент
-// (blur через даунскейл до крошечного размера и апскейл — надёжно и быстро)
+
 function drawBackdrop(ctx, img, W, H) {
   if (!img) {
     ctx.fillStyle = "#1b1b1b";
@@ -225,8 +201,8 @@ function drawBackdrop(ctx, img, W, H) {
     return;
   }
 
-  // Средние цвета обложки: левая половина -> фон градиента №1 (более тёмный),
-  // правая -> №2. Даунскейл до 1x1 по половинам даёт усреднённый цвет.
+  
+  
   const avg = (sx, sw) => {
     const c = createCanvas(sw, 1);
     c.getContext("2d").drawImage(img, sx, 0, sw, img.height, 0, 0, sw, 1);
@@ -242,14 +218,14 @@ function drawBackdrop(ctx, img, W, H) {
   const [r1, g1, b1] = avg(0, half);
   const [r2, g2, b2] = avg(half, img.width - half);
 
-  // Диагональный градиент из цветов обложки, приглушённый под текст
+  
   const grad = ctx.createLinearGradient(0, 0, W, H);
   grad.addColorStop(0, `rgb(${r1},${g1},${b1})`);
   grad.addColorStop(1, `rgb(${r2},${g2},${b2})`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // Лёгкое затемнение поверх градиента для читаемости текста
+  
   const shade = ctx.createLinearGradient(0, 0, 0, H);
   shade.addColorStop(0, "rgba(0,0,0,0.35)");
   shade.addColorStop(1, "rgba(0,0,0,0.60)");
@@ -257,18 +233,17 @@ function drawBackdrop(ctx, img, W, H) {
   ctx.fillRect(0, 0, W, H);
 }
 
-// Вертикальная карточка: квадратная обложка ЦЕЛИКОМ (без кропа),
-// закруглённые углы, тень, текст внизу
+
 function drawPortraitContent(ctx, track, img, W, H) {
   const margin = Math.round(W * 0.065);
-  const S = W - margin * 2; // сторона квадрата
+  const S = W - margin * 2; 
   const x = margin;
   const y = Math.round(H * 0.075);
 
   drawCover(ctx, img, x, y, S);
 
-  // Текст внизу — шрифт подбирается под скрипт названия (CJK-названия
-  // рендерятся Yu Gothic и т.п., латиница/кириллица — Arial)
+  
+  
   const textTop = y + S + Math.round(H * 0.045);
   ctx.font = fontStack(fontFor(track.title, true), W * 0.062);
   ctx.fillStyle = "#ffffff";
@@ -282,19 +257,17 @@ function drawPortraitContent(ctx, track, img, W, H) {
   ctx.shadowBlur = 0;
 }
 
-// Вытянутая по вертикали карточка (SHOWCASE_STRETCH=vertical): обложка в
-// верхней половине, текстовый блок ниже — центрируется в остатке высоты,
-// чтобы высокий блок витрины не выглядел полупустым.
+
 function drawVerticalContent(ctx, track, img, W, H) {
   const margin = Math.round(W * 0.07);
   const cw = W - margin * 2;
-  // Обложка заметно выше квадрата — пропорции ближе к вертикальному блоку
+  
   const ch = Math.round(H * 0.48);
   const cy = Math.round(H * 0.055);
 
   drawCover(ctx, img, margin, cy, cw, ch);
 
-  // Строки текста собираем заранее (нужна суммарная высота для центрирования)
+  
   const items = [];
   const titleSize = W * 0.078;
   ctx.font = fontStack(fontFor(track.title, true), titleSize);
@@ -342,16 +315,16 @@ function drawVerticalContent(ctx, track, img, W, H) {
   ctx.textBaseline = "alphabetic";
 }
 
-// Широкий баннер: обложка слева (крупная), название/артист справа
+
 function drawBannerContent(ctx, track, img, W, H) {
   const margin = Math.round(H * 0.055);
-  const S = H - margin * 2; // обложка почти во всю высоту баннера
+  const S = H - margin * 2; 
   const x = margin;
   const y = margin;
 
   drawCover(ctx, img, x, y, S);
 
-  // Текст справа от обложки, вертикально по центру
+  
   const textX = x + S + margin * 1.4;
   const maxTextW = W - textX - margin;
   const midY = H / 2;
@@ -361,8 +334,8 @@ function drawBannerContent(ctx, track, img, W, H) {
   ctx.shadowColor = "rgba(0,0,0,0.55)";
   ctx.shadowBlur = 10;
 
-  // Название — крупно, перенос до 2 строк (CJK-строки без пробелов
-  // переносятся посимвольно)
+  
+  
   ctx.font = fontStack(fontFor(track.title, true), H * 0.17);
   const titleLines = wrap(ctx, track.title || "Unknown", maxTextW, 2);
   let ty = midY - (titleLines.length - 1) * H * 0.10 - H * 0.02;
@@ -371,7 +344,7 @@ function drawBannerContent(ctx, track, img, W, H) {
     ty += H * 0.20;
   }
 
-  // Артист
+  
   ctx.font = fontStack(fontFor(track.artist, false), H * 0.12, false);
   ctx.fillStyle = "#e0e0e0";
   ctx.fillText(clip(ctx, track.artist || "Unknown artist", maxTextW), textX, ty + H * 0.01);
@@ -380,9 +353,7 @@ function drawBannerContent(ctx, track, img, W, H) {
   ctx.textBaseline = "alphabetic";
 }
 
-// Обложка с тенью, закруглёнными углами и светлой рамкой.
-// Когда w/h не заданы — квадрат (портрет/баннер). Для вертикальной карточки
-// передаётся вытянутый прямоугольник: contain-fit, обложка влезает целиком.
+
 function drawCover(ctx, img, x, y, w, h = w) {
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.65)";
@@ -397,8 +368,8 @@ function drawCover(ctx, img, x, y, w, h = w) {
   roundRectPath(ctx, x, y, w, h, 18);
   ctx.clip();
   if (img) {
-    // Квадратная рамка — contain-fit (обложка видна целиком).
-    // Вытянутая — cover-fit (заполняет рамку без чёрных полос).
+    
+    
     const scale =
       w === h ? Math.min(w / img.width, h / img.height) : Math.max(w / img.width, h / img.height);
     const dw = img.width * scale;
@@ -418,7 +389,7 @@ function drawCover(ctx, img, x, y, w, h = w) {
   ctx.restore();
 }
 
-// Путь скруглённого прямоугольника
+
 function roundRectPath(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -429,8 +400,7 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// Кэш готовых карточек: ключ = версия дизайна + трек + размер + режим.
-// Повторный трек = мгновенная выдача PNG без скачивания обложки и рендера.
+
 export async function getCard(track) {
   const key = crypto
     .createHash("sha1")
@@ -454,14 +424,13 @@ export async function getCard(track) {
 
 function clip(ctx, text, maxWidth) {
   if (ctx.measureText(text).width <= maxWidth) return text;
-  // Режем по кодпоинтам (Array.from), чтобы не сломать эмодзи/суррогатные пары
+  
   const chars = Array.from(text);
   while (chars.length > 1 && ctx.measureText(chars.join("") + "…").width > maxWidth) chars.pop();
   return chars.join("") + "…";
 }
 
-// Перенос по словам, максимум maxLines строк (последняя с многоточием).
-// Слово шире строки (CJK-названия почти без пробелов) переносится посимвольно.
+
 function wrap(ctx, text, maxWidth, maxLines) {
   const words = String(text).split(/\s+/).filter(Boolean);
   const lines = [];
@@ -476,7 +445,7 @@ function wrap(ctx, text, maxWidth, maxLines) {
 
   for (const w of words) {
     if (ctx.measureText(w).width > maxWidth) {
-      // Слово не влезает целиком — символ за символом
+      
       pushCur();
       for (const ch of Array.from(w)) {
         if (cur && ctx.measureText(cur + ch).width > maxWidth) {

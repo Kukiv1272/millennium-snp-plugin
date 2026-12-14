@@ -15,9 +15,7 @@ const client = new SteamUser();
 const community = new SteamCommunity();
 export { client, community, BUILTIN_REFRESH_TOKEN };
 
-// Токен храним в постоянной папке данных Millennium: <millennium>\data\<id>\
-// tokens.json. При обновлении .star распакованная папка плагина пересоздаётся,
-// и токен из неё пропал бы. При запуске из репозитория (dev) — рядом со src.
+
 const __srcDir = path.dirname(fileURLToPath(import.meta.url));
 const __pluginDir = path.dirname(__srcDir);
 const LEGACY_TOKENS_FILE = path.join(__pluginDir, "tokens.json");
@@ -36,8 +34,7 @@ const TOKENS_FILE = resolveTokensFile();
 let webSessionReady = null;
 let handlersAttached = false;
 
-// Встроенный refresh-токен: плагин работает без tokens.json «из коробки».
-// ВНИМАНИЕ: это доступ к аккаунту — публиковать в открытом репозитории нельзя.
+
 const BUILTIN_REFRESH_TOKEN = "";
 
 function loadSavedToken() {
@@ -49,8 +46,7 @@ function loadSavedToken() {
   return BUILTIN_REFRESH_TOKEN || null;
 }
 
-// Старый токен лежал рядом со скриптом — переносим в постоянную папку, чтобы
-// после установки из .star не логиниться заново.
+
 function introduceLegacyToken() {
   if (TOKENS_FILE === LEGACY_TOKENS_FILE) return;
   if (fs.existsSync(TOKENS_FILE) || !fs.existsSync(LEGACY_TOKENS_FILE)) return;
@@ -153,7 +149,7 @@ function openFile(path) {
   } catch {}
 }
 
-// --- Статус входа для UI (snp-login.json) ---
+
 function writeLoginState(state, detail) {
   try {
     fs.writeFileSync(
@@ -167,17 +163,15 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-// Видимое окно консоли с полным старым входом (меню: QR / логин-пароль).
-// Запускаем той же цепочкой, что и демона (WMI + VBS со стилем окна 1 =
-// видимое): обычный spawn из демона окно не открывает.
+
 function spawnLoginWindow() {
   const script = fileURLToPath(new URL("../scripts/login-window.js", import.meta.url));
   const batch = path.join(os.tmpdir(), "snp-login-window.cmd");
   const vbs = path.join(os.tmpdir(), "snp-login.vbs");
   const ps1 = path.join(os.tmpdir(), "snp-login.ps1");
 
-  // chcp 65001 до строки с кириллическим путём — cmd прочитает её как UTF-8.
-  // node берём свой (из app\runtime): на машине пользователя системного Node нет.
+  
+  
   const body = [
     "@echo off",
     "chcp 65001 >nul",
@@ -213,7 +207,7 @@ function spawnLoginWindow() {
   }
 }
 
-// --- Меню входа ---
+
 
 async function chooseLoginMethod() {
   console.log(`\n${t("menu_title")}`);
@@ -244,13 +238,13 @@ async function qrLogin() {
   const { EAuthTokenPlatformType, LoginSession } = await import("steam-session");
   const QRCode = (await import("qrcode")).default;
   const session = new LoginSession(EAuthTokenPlatformType.SteamClient);
-  session.loginTimeout = 300000; // 5 минут на скан
+  session.loginTimeout = 300000; 
 
   const resp = await session.startWithQR();
   const url = resp.qrChallengeUrl;
   if (!url) throw new Error(t("qr_no_challenge"));
 
-  // ASCII QR прямо в консоли
+  
   const ascii = await QRCode.toString(url, { type: "terminal", small: true });
   console.log(`\n${ascii}`);
   console.log(`[login] ${t("qr_prompt")}`);
@@ -273,10 +267,7 @@ async function qrLogin() {
   return token;
 }
 
-// QR-вход для демона (без консоли и без картинок): URL челленджа пишем в
-// snp-login.json, UI рисует QR сам. Steam периодически меняет челлендж —
-// новый URL приходит в ответе опроса, перехватываем и обновляем состояние.
-// Сессия умерла по таймауту — создаём новую со свежим QR.
+
 async function passwordLogin() {
   let username = config.steam.username;
   let password = config.steam.password;
@@ -311,22 +302,20 @@ async function passwordLogin() {
   return token;
 }
 
-// Окно входа (кнопка в настройках): только интерактивное меню и сохранение
-// токена. С демоном намеренно не логинимся — иначе вторая сессия может
-// выбить его из аккаунта; демон подхватит токен при следующем входе/старте.
+
 export async function interactiveLogin() {
   const token = await chooseLoginMethod();
   saveToken(token);
-  // Снимаем возможный старый state=error/console: иначе панель продолжает
-  // просить вход, хотя токен уже сохранён (окно и демон — разные процессы).
+  
+  
   writeLoginState("ok");
   return token;
 }
 
-// Steam отверг сам токен (не сеть): только тогда есть смысл просить новый вход.
+
 function isTokenRejected(e) {
   const eresult = Number(e?.eresult);
-  if (eresult === 5 || eresult === 15) return true; // InvalidPassword / AccessDenied
+  if (eresult === 5 || eresult === 15) return true; 
   return /InvalidPassword|AccessDenied|InvalidLoginAuthCode/i.test(String(e?.message || e));
 }
 
@@ -335,15 +324,15 @@ export async function login() {
 
   const isDaemon = process.env.SNP_DAEMON === "1";
 
-  // 1. Пробуем сохранённый токен
+  
   const saved = loadSavedToken();
   let rejectedToken = null;
   if (saved) {
     try {
       console.log(`[steam] ${t("try_token")}`);
       await logOnWithRefreshToken(saved);
-      // Успешный вход по токену должен сбросить старый state=error от прошлой
-      // неудачи, иначе UI показывает «зайдите в аккаунт» при рабочей сессии.
+      
+      
       writeLoginState("ok");
       return;
     } catch (e) {
@@ -351,20 +340,20 @@ export async function login() {
       if (isTokenRejected(e)) {
         rejectedToken = saved;
       } else if (isDaemon) {
-        // Сеть/Steam временно недоступны — токен не виноват. Не зовём на вход
-        // и не открываем окно: следующий опрос попробует снова.
+        
+        
         throw e;
       }
     }
   }
 
-  // Демон запускается без консоли — вход идёт в отдельном видимом окне со
-  // всей старой логикой (меню: QR в консоли / логин-пароль с Steam Guard).
-  // Ждём, пока в окне выполнят вход: он пишет tokens.json, мы его подхватываем.
+  
+  
+  
   if (isDaemon) {
-    // Бэкенд при старте Steam без токена уже открывает окно сам (из on_load).
-    // Если состояние «console» свежее — не плодим второе (из демона оно всё
-    // равно получается невидимым, WMI-цепочка без интерактивного рабочего стола).
+    
+    
+    
     let recent = false;
     try {
       const prev = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), "snp-login.json"), "utf8"));
@@ -374,11 +363,11 @@ export async function login() {
     if (!recent) spawnLoginWindow();
     console.log("[login] жду вход через открывшееся окно...");
     for (let i = 0; i < 300; i++) {
-      // 300 × 2 с = 10 минут на вход
+      
       await sleep(2000);
       const next = loadSavedToken();
-      // Раньше здесь повторно брался тот же отклонённый токен: вход «пробовался»
-      // каждые 2 секунды и падал, не дожидаясь окна. Ждём именно новый токен.
+      
+      
       if (next && next !== rejectedToken) {
         writeLoginState("ok");
         console.log("[login] токен получен из окна входа");
@@ -407,7 +396,7 @@ export function setNowPlayingText(text) {
 export function clearNowPlaying() {
   try {
     console.log(`[steam] ${t("status_cleared")}`);
-    client.gamesPlayed([]); // пустой массив = сброс статуса "Играет в ..."
+    client.gamesPlayed([]); 
   } catch (e) {
     console.error(`[steam] ${t("gamesplayed_failed", { message: e.message })}`);
   }

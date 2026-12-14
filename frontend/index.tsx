@@ -100,7 +100,7 @@ const SettingsContent = () => {
 	const [loginHint, setLoginHint] = useState<string | null>(null);
 	const [showAdvanced, setShowAdvanced] = useState(false);
 
-	// Текущий трек
+	
 	useEffect(() => {
 		let alive = true;
 		console.log('[snp] -> getNowPlaying');
@@ -124,7 +124,7 @@ const SettingsContent = () => {
 		};
 	}, [tick, statsfm, listenbrainz]);
 
-	// Состояние витрины и кеша
+	
 	const refreshState = () => {
 		console.log('[snp] -> getShowcaseState');
 		Promise.resolve(backend.getShowcaseState() as unknown as Promise<ShowcaseState>)
@@ -146,7 +146,7 @@ const SettingsContent = () => {
 		return () => clearInterval(id);
 	}, []);
 
-	// Очистка подтверждения через 3 секунды
+	
 	useEffect(() => {
 		if (!confirmClear) return;
 		const id = setTimeout(() => setConfirmClear(false), 3000);
@@ -209,12 +209,12 @@ const SettingsContent = () => {
 		? `${last.ok ? 'OK' : 'Ошибка'}${last.error ? `: ${last.error}` : ''}${last.removed != null ? ` · удалено: ${last.removed}` : ''}${last.reused ? ' · переиспользован арт' : ''}`
 		: 'Ещё не запускалось';
 
-	// Вход выполнен (токен сохранён, панель не просит логин) — пункт скрываем.
+	
 	const showLogin = login !== null || loggedIn !== true;
 
 	return (
 		<>
-			{/* --- Основное ------------------------------------------------------ */}
+			{}
 			<Field
 				label="stats.fm username"
 				description="Источник текущего трека"
@@ -287,7 +287,7 @@ const SettingsContent = () => {
 				/>
 			) : null}
 
-			{/* --- Дополнительно (свёрнуто по умолчанию) -------------------------- */}
+			{}
 			<Field bottomSeparator={showAdvanced ? 'standard' : 'thick'}>
 				<DialogButton onClick={() => setShowAdvanced((v) => !v)}>
 					{showAdvanced ? 'Свернуть' : 'Дополнительно'}
@@ -381,7 +381,7 @@ const SettingsContent = () => {
 export default definePlugin(() => {
 	console.log('[snp] frontend loaded');
 
-	// Тик работает, пока открыт клиент: опрос источников + авто-заливка.
+	
 	setInterval(() => {
 		console.log('[snp] -> tick');
 		Promise.resolve(backend.tick() as unknown as Promise<unknown>)

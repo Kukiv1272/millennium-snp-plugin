@@ -1,12 +1,8 @@
-// ListenBrainz: публичные данные без токена.
-// playing-now отдаёт трек, который клиент прислал как «сейчас играет»;
-// если такого нет — берём последний listen (например, импорт из last.fm)
-// и показываем его как паузу, но только в пределах общего окна паузы.
+
+
 const API = "https://api.listenbrainz.org/1";
 
-// Cover Art Archive отвечает 307 на archive.org, а card.js редиректы не
-// разворачивает. Поэтому сразу просим обложку через images.weserv.nl —
-// он сам сходит по редиректу (и это уже запасной путь для CDN в card.js).
+
 function coverUrlFor(release, group) {
   const id = release || group;
   if (!id) return "";

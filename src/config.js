@@ -3,10 +3,7 @@ import { t } from "./i18n.js";
 
 const ENV_URL = new URL("../.env", import.meta.url);
 
-// Minimal .env loader (no dependency); missing .env is fine.
-// Hot-reload: the file is watched; changes apply within ~1s without restart.
-// Keys that came from the file can be updated by editing the file.
-// Keys set externally (real process env) always win and are never touched.
+
 
 const fileOwnedKeys = new Set();
 
@@ -36,8 +33,7 @@ function applyEnvFile() {
   return changed;
 }
 
-// Обновляет KEY=value в .env (или дописывает в конец). Используется для
-// сохранения выбора, сделанного в консоли при первом запуске (язык).
+
 export function writeEnvKey(key, value) {
   let text = "";
   try {
@@ -51,12 +47,11 @@ export function writeEnvKey(key, value) {
     text = text ? text.replace(/\r?\n$/, "") + "\n" + line + "\n" : line + "\n";
   }
   fs.writeFileSync(ENV_URL, text);
-  process.env[key] = value; // применяем сразу, без ожидания вотчера
+  process.env[key] = value; 
   fileOwnedKeys.add(key);
 }
 
-// Есть ли строка KEY= в .env (даже пустая)? Для мастера первого запуска:
-// если пользователь пропустил поле, повторно не спрашиваем.
+
 export function envKeyExists(key) {
   let text = "";
   try {
@@ -75,14 +70,14 @@ function buildConfig() {
       sharedSecret: process.env.STEAM_SHARED_SECRET || "",
     },
     status: {
-      // Явный STATUS_TEMPLATE в .env побеждает;
-      // иначе шаблон следует за языком (LANG), хот-релоад через t()
+      
+      
       get template() {
         return process.env.STATUS_TEMPLATE || t("status_template");
       },
     },
-    // Своя картинка-заглушка обложки, когда обложки трека нет нигде:
-    // путь к файлу (D:\pics\cover.jpg) или URL. Пусто = градиент без обложки.
+    
+    
     defaultCover: process.env.DEFAULT_COVER || "",
     statsfm: {
       username: process.env.STATSFM_USERNAME || "",
@@ -91,32 +86,32 @@ function buildConfig() {
     showcase: {
       enabled: process.env.SHOWCASE_ENABLED === "true",
       minIntervalMs: parseInt(process.env.SHOWCASE_MIN_INTERVAL_MS || "60000", 10),
-      type: parseInt(process.env.SHOWCASE_TYPE || "13", 10), // 13 = иллюстрации 2x2, 22 = избранная иллюстрация
-      slot: parseInt(process.env.SHOWCASE_SLOT || "0", 10), // номер витрины на профиле (с нуля)
-      // Убирать карточку из «Иллюстраций» при закрытии бота (Ctrl+C / закрытие
-      // окна). false — оставить арт в галерее и на витрине после выхода.
+      type: parseInt(process.env.SHOWCASE_TYPE || "13", 10), 
+      slot: parseInt(process.env.SHOWCASE_SLOT || "0", 10), 
+      
+      
       clearOnExit: process.env.SHOWCASE_CLEAR_ON_EXIT !== "false",
-      // Дедупликация заливок: track — карточка перезаливается на каждый трек
-      // (название на картинке всегда актуально), album — реже заливки, но
-      // внутри альбома витрина показывает первый залитый трек.
+      
+      
+      
       dedup: process.env.SHOWCASE_DEDUP === "album" ? "album" : "track",
-      // Ориентация карточки в витрине:
-      //   wide     — растянуть по всей ширине (image_width=999999/image_height=1)
-      //   vertical — растянуть по всей высоте (image_width=1/image_height=999999)
-      //   none     — обычная карточка, Steam вписывает её как есть
-      // Геттеры — значение всегда читается из окружения, так что правка .env
-      // подхватывается хот-релоадом без перезапуска.
+      
+      
+      
+      
+      
+      
       get stretch() {
         const s = (process.env.SHOWCASE_STRETCH || "").trim().toLowerCase();
         if (s === "wide" || s === "vertical" || s === "none") return s;
-        return process.env.SHOWCASE_WIDE === "true" ? "wide" : "none"; // legacy-флаг
+        return process.env.SHOWCASE_WIDE === "true" ? "wide" : "none"; 
       },
       get wide() {
         return this.stretch === "wide";
       },
-      // Размеры карточки по умолчанию зависят от ориентации: баннер 2400x800,
-      // вертикальная 630x1200, обычная 630x800.
-      // Явные CARD_WIDTH/CARD_HEIGHT в .env всегда побеждают.
+      
+      
+      
       get width() {
         return parseInt(process.env.CARD_WIDTH || (this.stretch === "wide" ? "2400" : "630"), 10);
       },
@@ -138,7 +133,7 @@ export function reloadConfig() {
     for (const group of Object.keys(next)) {
       for (const [k, v] of Object.entries(next[group])) {
         const desc = Object.getOwnPropertyDescriptor(config[group], k);
-        if (desc && desc.get) continue; // getter-поля всегда вычисляются свежими
+        if (desc && desc.get) continue; 
         if (JSON.stringify(config[group][k]) !== JSON.stringify(v)) {
           config[group][k] = v;
           changed.push(`${group}.${k}`);
@@ -164,5 +159,5 @@ try {
     lastMtime = curr.mtimeMs;
     reloadConfig();
   });
-  watcher.unref?.(); // не держим процесс alive ради вотчера (важно для --check-sources)
+  watcher.unref?.(); 
 } catch {}

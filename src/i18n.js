@@ -1,4 +1,4 @@
-﻿// i18n: t(key, params) — язык из LANG (ru/en), хот-релоад через .env
+﻿
 const dicts = {
   ru: {
     menu_title: "=== Как войти в Steam? ===",

@@ -1,9 +1,5 @@
--- Мост к нод-демону (scripts\plugin-showcase.js daemon).
---
--- Почему так: LuaJIT-бэкенд Millennium падает при сетевых вызовах и запуске
--- процессов из RPC-потока (мы это наблюдали: heartbeat обрывался ровно после
--- первого tick с http). Поэтому ЛЮБАЯ работа — сеть, Steam, кеш — живёт в
--- нод-демоне, а RPC только пишет конфиг и читает готовые JSON-файлы.
+
+
 local cjson = require("json")
 local logger = require("logger")
 local millennium = require("millennium")
@@ -26,9 +22,7 @@ local STATE_FILE = TEMP .. "\\snp-state.json"
 local PLUGIN_BEAT = TEMP .. "\\snp-plugin.beat"
 
 local seq = 0
--- os.clock растёт в пределах процесса Steam, поэтому после перезагрузки
--- бэкенда в ту же секунду SESSION всё равно другой (иначе id новой команды
--- совпадал с уже обработанной, и демон её молча игнорировал).
+
 local SESSION = tostring(os.clock()):gsub("[^%d]", "") .. (tostring({}):match("0x(%x+)") or "")
 math.randomseed(os.time() + (tonumber(SESSION:sub(-6)) or 0))
 
@@ -68,10 +62,6 @@ local function decode(body)
     return data
 end
 
--- Millennium 3.6+ передаёт имя плагина и путь бэкенда как ГЛОБАЛЬНЫЕ
--- переменные Lua (MILLENNIUM_PLUGIN_SECRET_NAME / ..._BACKEND_ABSOLUTE),
--- а не через окружение. os.getenv их не видит — раньше из-за этого ломались
--- и токен, и лаунчер после установки из .star.
 local function plugin_name()
     return MILLENNIUM_PLUGIN_SECRET_NAME or ""
 end
@@ -100,8 +90,6 @@ local function plugin_id()
     return p:match("([^/\\]+)[/\\]backend$")
 end
 
--- Постоянная папка данных: <millennium>\data\<id>. Переживает обновление .star.
--- В ней tokens.json и извлечённая из .star нод-часть (app\).
 local function data_dir()
     local id = plugin_id()
     local install = install_path()
@@ -140,8 +128,6 @@ function M.root_tokens_path()
     return nil
 end
 
--- Путь к нод-скрипту и node.exe. Приоритет — извлечённая из .star папка app\.
--- В dev-режиме (рядом с бэкендом есть scripts\) — каталог плагина.
 local function embedded_paths()
     local app = app_dir()
     if app then
@@ -171,10 +157,6 @@ local function embedded_paths()
     return nil, nil
 end
 
--- --- Извлечение нод-части из .star ------------------------------------------
--- В .star лежат node_modules/, runtime/ (node.exe), scripts/, src/ как ресурсы;
--- Millennium отдаёт их через millennium.assets.list/read/size. Пишем в app\,
--- пропуская файлы, которые уже есть с тем же размером (быстро при обновлении).
 local function collect_assets()
     local files = {}
     local function walk(dir)
@@ -218,8 +200,8 @@ local function extract_assets(app)
     local files = collect_assets()
     if #files == 0 then return false, "no assets" end
 
-    -- node.exe едет частями < 64 МБ (жёсткий лимит распаковщика Millennium):
-    -- собираем список частей и склеиваем их в один runtime\node.exe.
+    
+    
     local parts = {}
     local part_names = {}
     for _, name in ipairs(files) do
@@ -298,11 +280,6 @@ local function extract_assets(app)
     return (written + skipped) > 0, nil
 end
 
--- Создаёт лаунчер, .cmd демона, VBS и PS1-стартер (только из on_load).
---
--- Пути (node.exe и скрипт) с кириллицей нельзя передать через командную строку
--- (LuaJIT шлёт UTF-8, PowerShell читает как ANSI). Поэтому пишем их в UTF-8
--- JSON-файл, а PowerShell сам читает и записывает .cmd в OEM.
 local function ensure_launcher(script_path, node_exe, tokens_path)
     if script_path then
         write_all(TEMP .. "\\snp-paths.json", cjson.encode({
@@ -386,15 +363,14 @@ function M.daemon_alive()
     return (os.time() * 1000 - last) < 20000
 end
 
--- Состояние QR-входа, которое пишет демон (snp-login.json). nil — вход не нужен.
 local LOGIN_FILE = TEMP .. "\\snp-login.json"
 
 function M.login_state()
     local data = decode(read_all(LOGIN_FILE))
     if not data or not data.state or data.state == "ok" then return nil end
-    -- Если state старше tokens.json, он остался от прошлой неудачи: окно уже
-    -- сохранило токен, а панель всё ещё просит вход. Свежий state (записанный
-    -- после токена, например при мёртвом токене) показываем как есть.
+    
+    
+    
     local tokens = M.root_tokens_path()
     if tokens then
         local okfs, fs = pcall(require, "fs")
@@ -405,8 +381,6 @@ function M.login_state()
     return data
 end
 
--- Запуск демона. При первом запуске или после обновления .star сначала
--- извлекаем нод-часть из ассетов в app\, затем запускаем node.exe уже из app\.
 local starting = false
 
 local function do_extract_and_launch()
@@ -421,8 +395,8 @@ local function do_extract_and_launch()
     local script_path, node_exe = embedded_paths()
     if script_path then
         write_all(TEMP .. "\\snp-paths.json", cjson.encode({ node = node_exe, script = script_path }))
-        -- Идентификатор сборки: демон сверяет его каждую секунду и перезапускается,
-        -- если код обновился (иначе после пересборки он вечно работает по-старому).
+        
+        
         local steamjs = script_path:match("^(.-)[/\\]scripts[/\\]") or ""
         local okfs, fs = pcall(require, "fs")
         local function mtime(p)
@@ -441,18 +415,18 @@ local function do_extract_and_launch()
     end
     if not ensure_launcher(script_path, node_exe, data_tokens_path()) then return false end
     os.remove(QUIT_FILE)
-    -- Свежий heartbeat: иначе демон при старте решит, что Steam закрыт,
-    -- и начнёт чистить витрину.
+    
+    
     M.heartbeat()
     os.execute('powershell -NoProfile -ExecutionPolicy Bypass -File ' .. q(DAEMON_PS1))
-    -- Токена нет — открываем видимое окно входа, но только если его ещё нет:
-    -- при перезапуске бэкенда (HMR/обновление) второе окно не нужно. Свежий
-    -- snp-login.json со state=console пишет само окно входа (src/steam.js).
+    
+    
+    
     if not M.root_tokens_path() then
         local st = M.login_state()
-        -- Открытое окно (state=console) повторно не открываем. А вот error —
-        -- это прошлая НЕУДАЧНАЯ попытка: окно уже закрыто, даём повторить,
-        -- иначе 5 минут после ошибки окно не открывалось бы вовсе.
+        
+        
+        
         local fresh = st and st.state == "console" and st.ts
             and (os.time() * 1000 - tonumber(st.ts)) < 5 * 60 * 1000
         if not fresh then M.open_login_window() end
@@ -462,8 +436,8 @@ end
 
 function M.start()
     if starting then return true end
-    -- Ассеты ещё не извлечены — распаковываем в корутине, чтобы не подвешивать
-    -- загрузку Steam; иначе запускаем сразу.
+    
+    
     local need_extract = false
     local app = app_dir()
     if app and type(millennium.assets) == "table" then
@@ -492,9 +466,6 @@ function M.stop()
     write_all(QUIT_FILE, "1")
 end
 
--- Открывает видимое окно входа (меню: QR в консоли / логин-пароль).
--- Запускается из on_load: это главный поток, где процессы безопасны; окно,
--- открытое демоном через WMI, на практике оказывается невидимым.
 function M.open_login_window()
     local script_path, node_exe = embedded_paths()
     if not script_path then return false end
@@ -529,11 +500,6 @@ function M.open_login_window()
     return true
 end
 
--- Конфиг для демона: ники, прокси и настройки витрины.
--- Пишем через временный файл + rename: демон читает этот файл каждые 15 с и не
--- должен увидеть полупустой JSON (иначе опрос пропускал бы трек/снимал статус).
--- RPC-функции зовут это при каждом тике — чтобы не дёргать диск 6–8 раз в
--- секунду без нужды, перезаписываем только когда содержимое изменилось.
 local last_config_body = nil
 
 function M.write_config(cfg)
@@ -553,12 +519,10 @@ function M.write_config(cfg)
     return false
 end
 
--- Готовый результат опроса, который пишет демон.
 function M.now_playing()
     return decode(read_all(NOWPLAYING_FILE))
 end
 
--- Отметка «плагин жив»: демон по ней понимает, что Steam ещё открыт.
 function M.heartbeat()
     write_all(PLUGIN_BEAT, tostring(os.time() * 1000))
 end
@@ -577,7 +541,6 @@ function M.queue(cmd, params)
     return queue(cmd, params)
 end
 
--- track: {artist,title,album,coverUrl}; opts: {type,stretch,slot,dedup,force}
 function M.upload(track, opts)
     return queue("upload", {
         artist = track.artist or "",

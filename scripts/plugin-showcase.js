@@ -1,17 +1,5 @@
 #!/usr/bin/env node
-// Хелпер для Millennium-плагина (millennium-snp-plugin): заливает карточку
-// в витрину профиля и чистит арты. Запускается плагином по необходимости,
-// использует логику бота: src/steam.js (сессия), src/card.js (рендер),
-// src/showcase.js (upload/showcase/cleanup).
-//
-// Команды:
-//   upload --artist A --title T [--album X] [--cover URL]
-//          [--type 22|13] [--stretch wide|vertical|none] [--slot 0]
-//          [--dedup album|track] [--force]
-//   cleanup               удалить все арты бота из галереи
-//   cache-size            {"files":N,"bytes":M}
-//   clear-cache           удалить файлы кеша карточек
-//   state                 текущее состояние последней операции (JSON)
+
 import fs from "node:fs";
 import os from "node:os";
 import net from "node:net";
@@ -20,17 +8,12 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// ВАЖНО: не трогаем https.globalAgent! Ранее здесь отключали keep-alive и
-// кеш TLS-сессий "на всякий случай", но это ломало websocket-транспорт
-// steam-session (QR-вход умирал на скане). Точечные агенты живут в card.js,
-// showcase.js и в withSteam.
+
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TOKENS_FILE = path.join(ROOT, "tokens.json");
 
-// Кеш по умолчанию — рядом с ботом. Плагин позже переназначает его в
-// <millennium>\cache\snp (путь приходит в snp-config.json от Lua), поэтому
-// пути держим изменяемыми и применяем конфиг до загрузки card.js.
+
 let CACHE_ROOT = path.join(ROOT, "cache");
 let CACHE_DIR = path.join(CACHE_ROOT, "cards");
 let COVERS_DIR = path.join(CACHE_ROOT, "covers");
@@ -55,7 +38,7 @@ function canUseDir(dir) {
   }
 }
 
-// Вызывать до первого import("../src/card.js"): тот читает SNP_CACHE_DIR один раз.
+
 function applyCacheConfig() {
   const cfg = readJsonQuiet(path.join(os.tmpdir(), "snp-config.json")) || {};
   if (cfg.tokens_path) process.env.SNP_TOKENS_FILE = cfg.tokens_path;
@@ -73,7 +56,7 @@ function applyCacheConfig() {
   process.env.SNP_CACHE_DIR = desired;
 }
 
-// Демон работает долго и держит сессию; одноразовые команды — нет.
+
 const DAEMON_MODE = process.argv[2] === "daemon";
 
 function parseArgs(argv) {
@@ -96,8 +79,7 @@ function parseArgs(argv) {
   return out;
 }
 
-// Запись через временный файл + переименование: Lua читает эти JSON-файлы
-// параллельно и не должен увидеть полупустой файл в момент записи.
+
 function writeFileAtomic(file, data) {
   const tmp = `${file}.tmp`;
   try {
@@ -111,13 +93,13 @@ function writeFileAtomic(file, data) {
 }
 
 function writeState(patch) {
-  // Без слияния с прошлым состоянием: иначе после cleanup в UI оставались
-  // поля предыдущей заливки («переиспользован арт» при удалении и т.п.).
+  
+  
   const state = { ...patch, ts: new Date().toISOString() };
   try {
     fs.mkdirSync(CACHE_ROOT, { recursive: true });
     writeFileAtomic(STATE_FILE, JSON.stringify(state, null, 2));
-    // Копия для Lua (плагин читает обычным чтением файла, без процессов).
+    
     writeFileAtomic(path.join(os.tmpdir(), "snp-state.json"), JSON.stringify(state));
   } catch {}
 }
@@ -141,14 +123,13 @@ function dirStats(dir) {
   return { files, bytes };
 }
 
-// Размер кеша складываем в файл: Lua-бэкенд читает его без запуска процессов
-// (io.popen/os.execute из RPC-потока Millennium роняет LuaJIT).
+
 function writeSize() {
   try {
     fs.mkdirSync(CACHE_ROOT, { recursive: true });
     const s = dirStats(CACHE_ROOT);
     writeFileAtomic(SIZE_FILE, JSON.stringify(s));
-    // Копия для Lua: плагин читает её обычным чтением файла.
+    
     writeFileAtomic(path.join(os.tmpdir(), "snp-size.json"), JSON.stringify(s));
     return s;
   } catch {
@@ -156,7 +137,7 @@ function writeSize() {
   }
 }
 
-// --- Опрос источников (перенесён из Lua: http из RPC-потока роняет бэкенд) ---
+
 
 function readConfig() {
   try {
@@ -167,8 +148,8 @@ function readConfig() {
 }
 
 async function fetchJson(url, proxy, timeoutMs = 10000) {
-  // socks5:// через undici не идёт (ProxyAgent только http) — идём через node:https
-  // с SocksProxyAgent; http-прокси — обычный fetch с ProxyAgent.
+  
+  
   if (proxy && /^socks5:/i.test(proxy)) {
     const https = await import("node:https");
     const { SocksProxyAgent } = await import("socks-proxy-agent");
@@ -228,12 +209,10 @@ function writeNowPlaying(data) {
 let lastPollError = "";
 let lastAutoKey = "";
 let lastAutoTs = 0;
-let lastTrack = null; // последний трек, который реально играл (для показа паузы)
-let idleCleanupDone = false; // витрина уже очищена в текущей паузе
+let lastTrack = null; 
+let idleCleanupDone = false; 
 
-// Переживает перезапуск демона/Steam: иначе после рестарта пауза показывается
-// как «ничего не играет». Полчаса — иначе «пауза» висела бы вечно после того,
-// как музыку просто выключили.
+
 const PAUSE_MAX_AGE_MS = 30 * 60 * 1000;
 
 function loadLastTrack() {
@@ -255,14 +234,9 @@ function saveLastTrack(track) {
   } catch {}
 }
 
-// --- Автоподбор локального прокси -------------------------------------------
-// Настройки прокси в UI нет: если прямой доступ к stats.fm или Steam-загрузке
-// не работает, ищем живой локальный прокси (v2rayN/clash и подобные) и ходим
-// через него. Порядок: переменные окружения -> типовые локальные порты.
-// 10808 — SOCKS5-порт v2rayN: у него часто другой выходной IP, и некоторые хосты
-// (например, api.listenbrainz.org с антиботом) открываются только через него.
+
 const PROXY_PORTS = [10809, "socks5://127.0.0.1:10808", 7890, 7897, 1080, 2080, 8889];
-const SOCKS_PORT = 10808; // SOCKS5-порт v2rayN: обход антибота для ListenBrainz
+const SOCKS_PORT = 10808; 
 let proxyCache = { at: 0, url: null };
 
 function normalizeProxy(raw) {
@@ -299,7 +273,7 @@ async function detectProxy() {
     if (v) candidates.push(v);
   }
   for (const port of PROXY_PORTS) {
-    // строка вида "socks5://127.0.0.1:10808" — готовый URL, число — HTTP-порт
+    
     candidates.push(typeof port === "string" ? port : `http://127.0.0.1:${port}`);
   }
 
@@ -323,7 +297,7 @@ async function detectProxy() {
   return "";
 }
 
-// Сначала напрямую, при ошибке — через прокси (если он есть).
+
 async function withProxyFallback(fn, proxy) {
   try {
     return await fn(null);
@@ -332,13 +306,12 @@ async function withProxyFallback(fn, proxy) {
     try {
       return await fn(proxy);
     } catch {
-      throw e1; // показываем исходную ошибку прямого запроса
+      throw e1; 
     }
   }
 }
 
-// Для хостов, которые из РФ не открываются напрямую (api.listenbrainz.org
-// отдаёт ECONNRESET), — сначала прокси, если он найден, иначе напрямую.
+
 async function withProxyFirst(fn, proxy) {
   if (proxy) {
     try {
@@ -348,18 +321,12 @@ async function withProxyFirst(fn, proxy) {
   return fn(null);
 }
 
-// --- Cooldown недоступных источников -----------------------------------------
-// Если источник лежит (прокси без транзита, хост блокирован), каждый тик упирается
-// в таймауты и растягивает опрос до 30–40 с: статус не обновляется, заливки стоят,
-// а при паузе так продолжается бесконечно («сидит в ожидании — всё умирает»).
-// После первой ошибки источник замораживаем на LB_RETRY_AFTER и ходим туда
-// только раз в этот интервал, между попытками считаем его «ничего не отвечает».
+
 const LB_RETRY_AFTER = 5 * 60 * 1000;
-// Прогрессирующий backoff: транзит v2rayN дёргается — постоянные 5 минут превращали
-// «временно недоступен» в «плагин не видит треки по 5+ минут». Первые повторы чаще.
+
 let lbBlockedUntil = 0;
 let lbRetryStep = 0;
-let lbTested = false; // прошёл ли первый опрос LB после старта демона
+let lbTested = false; 
 
 function lbAvailable() {
   return Date.now() >= lbBlockedUntil;
@@ -377,9 +344,7 @@ function lbMarkBlocked() {
   return wait;
 }
 
-// Пауза/остановка: убираем арты бота с витрины один раз за «тихий» период.
-// Трогаем витрину только если источник реально ответил «не играет»: сетевая
-// ошибка (403/таймаут) не должна сносить арт.
+
 async function clearShowcaseIfIdle(cfg, idleKnown) {
   const sc = cfg.showcase || {};
   if (!sc.enabled || idleCleanupDone || !idleKnown) return;
@@ -392,15 +357,11 @@ async function clearShowcaseIfIdle(cfg, idleKnown) {
   }
 }
 
-// --- Резолв обложки для треков без готового URL (ListenBrainz без mbid) ------
-// Два бесплатных источника без ключей, доступных из РФ:
-// 1. iTunes Search — напрямую; лучше всего покрывает русскоязычный контент.
-// 2. Deezer — только через прокси (напрямую TLS-таймаут), лучше покрывает
-//    зарубежные релизы и игровые OST. Ищем после iTunes, если тот промахнулся.
-const itunesCoverCache = new Map(); // "artist|album|title" -> url | ""
+
+const itunesCoverCache = new Map(); 
 
 async function deezerCover(term, proxy) {
-  if (!proxy) return ""; // без прокси Deezer недоступен, не тратим таймаут
+  if (!proxy) return ""; 
   try {
     const j = await fetchJson(
       `https://api.deezer.com/search/album?limit=1&q=${encodeURIComponent(term)}`,
@@ -416,8 +377,8 @@ async function deezerCover(term, proxy) {
 async function resolveCover(track, proxy) {
   if (track.coverUrl) return track;
   const title = track.title || "";
-  // Deezer ломается на нескольких исполнителях через запятую:
-  // «MellSher, Danami БАР-2» -> 0, «MellSher БАР-2» -> находит. Берём первого.
+  
+  
   const artist = (track.artist || "").split(",")[0].trim();
   if (!artist && !title) return track;
 
@@ -425,11 +386,11 @@ async function resolveCover(track, proxy) {
   if (itunesCoverCache.has(key)) {
     const url = itunesCoverCache.get(key);
     if (url) return { ...track, coverUrl: url };
-    return track; // закешированный «мимо»
+    return track; 
   }
 
-  // Терм «только album» убрал: слово типа «CLAY» матчит чужие релизы, и плагин
-  // рисует чужую обложку. Ищем только по термам с исполнителем.
+  
+  
   const terms = [];
   if (artist && track.album) terms.push(`${artist} ${track.album}`);
   if (artist && title) terms.push(`${artist} ${title}`);
@@ -450,11 +411,11 @@ async function resolveCover(track, proxy) {
       }
     } catch (e) {
       console.log(`[cover] itunes failed: ${e.message}`);
-      break; // сеть/прокси лежат — не долбим остальные термы
+      break; 
     }
   }
 
-  // iTunes мимо — пробуем Deezer (те же термы, через прокси).
+  
   for (const term of terms) {
     const url = await deezerCover(term, proxy);
     if (url) {
@@ -464,20 +425,20 @@ async function resolveCover(track, proxy) {
     }
   }
 
-  itunesCoverCache.set(key, ""); // «мимо» — больше не ищем для этого трека
+  itunesCoverCache.set(key, ""); 
   return track;
 }
 
 async function pollOnce() {
   applyCacheConfig();
   loadLastTrack();
-  const cfg = readConfig();  // Конфиг пишется бэкендом отдельным файлом. Если прочитать не удалось
-  // (файла ещё нет или попали в момент записи) — не трогаем статус и витрину,
-  // иначе один неудачный опрос снимал бы «Слушаю …».
+  const cfg = readConfig();  
+  
+  
   if (!cfg) return;
   const proxy = await detectProxy();
   let track = null;
-  let idleKnown = false; // источник ответил «ничего не играет» (не ошибка сети)
+  let idleKnown = false; 
   if (cfg.statsfm_username) {
     try {
       track = await withProxyFallback((p) => pollStatsfm(cfg.statsfm_username, p), proxy);
@@ -487,15 +448,15 @@ async function pollOnce() {
       lastPollError = `stats.fm: ${e.message}`;
     }
   }
-  // ListenBrainz — второй источник. Спрашиваем, только если stats.fm не дал
-  // играющий трек: там бывают и «сейчас играет», и недавние прослушивания
-  // (в том числе импорт из last.fm). Недавний трек идёт как пауза.
-  // После таймаута источник на cooldown: без этого каждый тик упирался в
-  // 20–40 с блокировки, и при паузе плагин выглядел «умершим».
-  //
-  // У LB антибот на датацентровых IP: через http-прокси (10809) отдаёт
-  // «Verifying your browser», а через SOCKS-порт (10808) — другой выходной IP,
-  // и API отвечает. Поэтому для LB порядок прокси свой: socks5 -> http -> direct.
+  
+  
+  
+  
+  
+  
+  
+  
+  
   if (cfg.listenbrainz_username && lbAvailable() && !(track && track.playing)) {
     try {
       const { pollListenbrainz } = await import("../src/listenbrainz.js");
@@ -503,7 +464,7 @@ async function pollOnce() {
       const candidates = [];
       if (await tcpAlive("127.0.0.1", SOCKS_PORT)) candidates.push(socks);
       if (proxy && proxy !== socks) candidates.push(proxy);
-      candidates.push(""); // напрямую
+      candidates.push(""); 
       let lb = null;
       let lastErr = null;
       for (const p of candidates) {
@@ -522,12 +483,12 @@ async function pollOnce() {
       if (lb) {
         lastPollError = "";
         idleKnown = true;
-        lbRetryStep = 0; // источник ожил — сбрасываем backoff
+        lbRetryStep = 0; 
       } else if (!cfg.statsfm_username) {
-        idleKnown = true; // источник ответил, просто ничего свежего нет
+        idleKnown = true; 
       }
     } catch (e) {
-      // Таймаут/сеть = источник недоступен: backoff 1 → 2 → 5 → 5 мин.
+      
       lbTested = true;
       if (/timeout|aborted|ECONN|ETIMEDOUT|EHOSTUNREACH|ECONNRESET|JSON/i.test(String(e?.message))) {
         const wait = lbMarkBlocked();
@@ -544,30 +505,30 @@ async function pollOnce() {
     lastTrack = track;
   }
 
-  // Если источник ответил «ничего не играет», но трек был — показываем паузу,
-  // а не пустоту. Ошибку сети (403 и т.п.) за паузу не выдаём.
+  
+  
   let display = track;
   if (!display && idleKnown && lastTrack) {
     display = { ...lastTrack, playing: false };
   }
-  // Основной источник (LB) ушёл в cooldown — сеть недоступна, а не «ничего не
-  // играет». Раньше это трактовалось как простой: каждые ~2 мин сносились
-  // статус и витрина, а «оживал» плагин только после нового опроса через 5 мин.
+  
+  
+  
   if (!display && lbUnavailable() && lastTrack) {
     display = { ...lastTrack, playing: false };
-    idleKnown = false; // сетевая ошибка: статус и витрину не трогаем
+    idleKnown = false; 
   }
   if (!display) {
     writeNowPlaying({ ok: false, error: idleKnown ? "nothing playing" : (lastPollError || "nothing playing") });
-    // Снимаем статус только когда источник реально ответил «не играет».
-    // При сетевой ошибке (403/таймаут) статус «Слушаю …» должен остаться.
+    
+    
     if (idleKnown) await applyStatus(null, cfg.status_enabled !== false);
     await clearShowcaseIfIdle(cfg, idleKnown);
     return;
   }
 
-  // Обложка для треков без готового URL (ListenBrainz часто без mbid):
-  // ищем через iTunes и подставляем до записи nowplaying/заливки.
+  
+  
   if (display && !display.coverUrl) {
     display = await resolveCover(display, proxy);
   }
@@ -577,7 +538,7 @@ async function pollOnce() {
 
   const sc = cfg.showcase || {};
   if (!display.playing) {
-    // Пауза или остановка: статус уже снят, витрину чистим один раз за паузу.
+    
     lastAutoKey = "";
     lastAutoTs = 0;
     await clearShowcaseIfIdle(cfg, idleKnown);
@@ -585,7 +546,7 @@ async function pollOnce() {
   }
   idleCleanupDone = false;
 
-  // Авто-заливка витрины по смене трека/альбома.
+  
   if (sc.enabled) {
     const dedup = sc.dedup === "track" ? "track" : "album";
     const key = dedup === "album"
@@ -619,9 +580,9 @@ async function withSteam(fn) {
   try {
     return await fn(mod.community);
   } finally {
-    // Демон живёт постоянно: держим сессию, чтобы не рвать статус «Играет в …»
-    // и не логиниться заново на каждую операцию. Одноразовые CLI-команды
-    // (upload/cleanup из консоли) по-прежнему отключаются после работы.
+    
+    
+    
     if (!DAEMON_MODE) {
       try {
         mod.client.logOff();
@@ -630,9 +591,7 @@ async function withSteam(fn) {
   }
 }
 
-// --- Постоянная Steam-сессия ------------------------------------------------
-// Нужна, чтобы держать статус «Играет в …» между заливками: gamesPlayed живёт
-// только пока клиент в сети. В демоне логинимся один раз и переиспользуем.
+
 let sessionMod = null;
 let sessionPromise = null;
 
@@ -643,9 +602,9 @@ async function ensureSession() {
       const mod = await import("../src/steam.js");
       await mod.login();
 
-      // steamcommunity по умолчанию использует request.defaults({forever: true}) —
-      // keep-alive агент, который переиспользует TLS-сессию. Steam на такое
-      // отвечает EPROTO "invalid session id". Подменяем на агент без кеша сессий.
+      
+      
+      
       try {
         const agent = new https.Agent({ keepAlive: false, maxCachedSessions: 0 });
         mod.community.request = mod.community.request.defaults({ forever: false, agent });
@@ -665,8 +624,8 @@ async function ensureSession() {
       }
 
       sessionMod = mod;
-      // Диагностика: Steam может блокировать смену «играю» из второй сессии,
-      // пока в клиенте запущена игра. Событие покажет это в логе.
+      
+      
       try {
         mod.client.on("playingState", (blocked, appid) => {
           console.log(`[steam] playingState blocked=${blocked} appid=${appid}`);
@@ -681,7 +640,7 @@ async function ensureSession() {
   return sessionPromise;
 }
 
-// --- Статус «Играет в …» ----------------------------------------------------
+
 const STATUS_TEMPLATE = process.env.STATUS_TEMPLATE || "Слушаю {title} • {artist}";
 let lastStatusText = null;
 let lastStatusAt = 0;
@@ -696,7 +655,7 @@ function formatStatus(track) {
 }
 
 async function applyStatus(track, enabled = true) {
-  // Статус выключен в настройках: гасим, если раньше ставили, и выходим.
+  
   if (!enabled) {
     if (lastStatusText === null || !sessionMod) return;
     try {
@@ -722,15 +681,15 @@ async function applyStatus(track, enabled = true) {
     const text = formatStatus(track);
     if (!text) return;
     const now = Date.now();
-    // Переотправляем раз в минуту: локальный клиент Steam периодически шлёт
-    // своё состояние и может затереть статус из второй сессии.
+    
+    
     if (text === lastStatusText && now - lastStatusAt < 60000) return;
     mod.setNowPlayingText(text);
     lastStatusText = text;
     lastStatusAt = now;
     console.log(`[status] ${text}`);
   } catch (e) {
-    // Не спамим лог, если Steam/токен недоступны: пробуем раз в минуту.
+    
     if (Date.now() - lastStatusFailAt > 60000) {
       lastStatusFailAt = Date.now();
       console.log(`[status] failed: ${e.message}`);
@@ -739,18 +698,18 @@ async function applyStatus(track, enabled = true) {
 }
 
 async function applyShowcaseEnv(a) {
-  // config.js читает эти переменные при импорте; ставим до dynamic import.
+  
   if (a.type) process.env.SHOWCASE_TYPE = String(a.type);
   if (a.stretch) process.env.SHOWCASE_STRETCH = String(a.stretch);
   if (a.slot !== undefined) process.env.SHOWCASE_SLOT = String(a.slot);
   if (a.dedup) process.env.SHOWCASE_DEDUP = String(a.dedup);
-  // Прокси для загрузки файла на UGC-ingest (см. src/showcase.js) определяется
-  // автоматически: первый живой локальный прокси. Нет прокси — идём напрямую,
-  // showcase.js при обрыве TLS сам откатится на прямое соединение.
+  
+  
+  
   process.env.SNP_PROXY = await detectProxy();
 }
 
-// Steam/TLS иногда падает на EPROTO "invalid session id" — повторяем операцию.
+
 async function withTlsRetry(fn, attempts = 3) {
   for (let i = 0; ; i++) {
     try {
@@ -768,8 +727,7 @@ async function withTlsRetry(fn, attempts = 3) {
   }
 }
 
-// steamcommunity не поддерживает параллельные запросы. Авто-заливка из опроса
-// и кнопки UI могут совпасть — операции с артом выполняем строго по очереди.
+
 let artworkChain = Promise.resolve();
 function artworkOp(fn) {
   const run = artworkChain.then(fn, fn);
@@ -798,8 +756,8 @@ async function cmdUploadNow(a) {
   const slot = parseInt(p.slot || "0", 10) || 0;
   const dedup = p.dedup === "track" ? "track" : "album";
 
-  // Путь кеша мог появиться в конфиге после старта демона — применяем до
-  // первого импорта card.js (он читает SNP_CACHE_DIR один раз).
+  
+  
   applyCacheConfig();
 
   const { getCard } = await import("../src/card.js");
@@ -829,8 +787,8 @@ async function cmdUploadNow(a) {
 
   console.log(JSON.stringify(result));
   writeState({ action: "upload", ok: true, error: null, ...result, key: albumKey, title, artist });
-  // Обновляем размер кеша сразу: авто-заливка идёт мимо очереди команд,
-  // где writeSize вызывается в finally.
+  
+  
   writeSize();
   return result;
 }
@@ -859,10 +817,7 @@ async function cmdCleanupNow() {
 
 const cmdCleanup = () => artworkOp(() => cmdCleanupNow());
 
-// --- Демон: единственный процесс, который трогает Steam и кеш ---------------
-// Lua-бэкенд Millennium не может безопасно запускать процессы из RPC-потока
-// (access violation), поэтому UI только пишет файл-команду, а исполняет её
-// этот демон. Стартует он один раз из on_load.
+
 
 const CMD_FILE = path.join(os.tmpdir(), "snp-cmd.json");
 const PID_FILE = path.join(os.tmpdir(), "snp-daemon.pid");
@@ -903,7 +858,7 @@ async function runCommand(c) {
   if (c.cmd === "upload") return cmdUpload(params);
   if (c.cmd === "cleanup") return cmdCleanup();
   if (c.cmd === "status") {
-    // Служебная команда: выставить/снять статус «Играет в …» из живого демона.
+    
     const mod = await ensureSession();
     if (params.text) {
       mod.setNowPlayingText(String(params.text));
@@ -916,7 +871,7 @@ async function runCommand(c) {
     return;
   }
   if (c.cmd === "persona") {
-    // Диагностика: что Steam знает о нашем «играю» (это видят друзья).
+    
     const mod = await ensureSession();
     const id = mod.client.steamID ? mod.client.steamID.getSteamID64() : "";
     const p = mod.client.users && id ? mod.client.users[id] : null;
@@ -947,11 +902,11 @@ async function runCommand(c) {
 }
 
 async function startDaemon() {
-  // Путь кеша берём из конфига плагина до первого импорта card.js.
+  
   applyCacheConfig();
 
-  // Библиотеки Steam иногда падают внутри себя (WebSocketCMTransport и др.)
-  // — не даём исключению убить весь демон.
+  
+  
   process.on("uncaughtException", (e) => {
     console.log(`[daemon] uncaught: ${e.message}`);
   });
@@ -959,12 +914,12 @@ async function startDaemon() {
     console.log(`[daemon] unhandled: ${String(e)}`);
   });
 
-  // Один экземпляр на систему.
+  
   try {
     const pid = parseInt(fs.readFileSync(PID_FILE, "utf8"), 10);
     if (pid && pid !== process.pid) {
       try {
-        process.kill(pid, 0); // процесс жив -> второй демон не нужен
+        process.kill(pid, 0); 
         process.exit(0);
       } catch {}
     }
@@ -983,18 +938,18 @@ async function startDaemon() {
   beat();
   setInterval(beat, 5000);
 
-  // Сборка обновилась (пересборка плагина / обновление .star) — поднимаем себя
-  // заново уже с новым кодом. Раньше демон просто выходил в расчёте на бэкенд,
-  // но тот перезапускает его только из RPC (окно настроек) — если UI закрыт,
-  // демон оставался мёртвым. Спавнимся своим же node.exe (он уже извлечён в app).
+  
+  
+  
+  
   const buildId = readBuildId();
   if (buildId) {
     setInterval(() => {
       const current = readBuildId();
       if (!current || current === buildId) return;
       console.log("[daemon] build changed, restarting");
-      // Пауза: за это время бэкенд успевает запустить свою копию, она видит
-      // живой PID и сразу выходит. Только потом снимаем PID и стартуем новую.
+      
+      
       setTimeout(() => {
         try {
           fs.rmSync(PID_FILE, { force: true });
@@ -1019,8 +974,8 @@ async function startDaemon() {
     }, 5000);
   }
 
-  // Опрос источников и авто-заливка: сеть живёт здесь, а не в Lua.
-  // Защита от наложения: один опрос может ждать логин/заливку дольше 15 с.
+  
+  
   let polling = false;
   const runPoll = () => {
     if (polling) return;
@@ -1039,8 +994,8 @@ async function startDaemon() {
 
   setInterval(async () => {
     if (busy) return;
-    // Сначала доделываем висящую команду (например, cleanup при выгрузке),
-    // и только потом выходим.
+    
+    
     const c = readCommand();
     if (c && c.id && c.id !== lastId) {
       lastId = c.id;
@@ -1064,11 +1019,11 @@ async function startDaemon() {
       } catch {}
       process.exit(0);
     }
-    // Steam закрыли (плагин перестал слать heartbeat) — чистим витрину,
-    // если включено, снимаем статус и выходим. Порог 10 минут: heartbeat
-    // обновляют только RPC, а Millennium подолгу «спит» UI при неактивном
-    // окне Steam (подтверждено: beat старел на десятки минут при живом Steam).
-    // Раньше через 90 с демон выходил, и плагин «умирал» до открытия настроек.
+    
+    
+    
+    
+    
     const pluginBeat = readNum(PLUGIN_BEAT_FILE);
     if (pluginBeat && Date.now() - pluginBeat > 10 * 60 * 1000) {
       const cfg = readConfig() || {};
@@ -1095,7 +1050,7 @@ async function startDaemon() {
   }, 1500);
 
   writeSize();
-  // Держим процесс живым, пока не прикажут выйти.
+  
   return new Promise(() => {});
 }
 
@@ -1134,11 +1089,11 @@ async function main() {
 
 main()
   .then(async (res) => {
-    // Демон живёт постоянно — выходить не нужно.
+    
     if (res === "daemon" || process.argv.includes("daemon")) return;
-    // Обновляем размер кеша перед выходом: Lua читает его без спавна процессов.
+    
     writeSize();
-    // steam-user держит сокет; для одноразового скрипта просто выходим.
+    
     setTimeout(() => process.exit(0), 300);
   })
   .catch((e) => {
