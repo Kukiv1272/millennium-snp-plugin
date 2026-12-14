@@ -415,8 +415,10 @@ async function deezerCover(term, proxy) {
 
 async function resolveCover(track, proxy) {
   if (track.coverUrl) return track;
-  const artist = track.artist || "";
   const title = track.title || "";
+  // Deezer ломается на нескольких исполнителях через запятую:
+  // «MellSher, Danami БАР-2» -> 0, «MellSher БАР-2» -> находит. Берём первого.
+  const artist = (track.artist || "").split(",")[0].trim();
   if (!artist && !title) return track;
 
   const key = `${artist}|${track.album || ""}|${title}`;
