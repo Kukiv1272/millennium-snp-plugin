@@ -355,7 +355,10 @@ async function withProxyFirst(fn, proxy) {
 // После первой ошибки источник замораживаем на LB_RETRY_AFTER и ходим туда
 // только раз в этот интервал, между попытками считаем его «ничего не отвечает».
 const LB_RETRY_AFTER = 5 * 60 * 1000;
+// Прогрессирующий backoff: транзит v2rayN дёргается — постоянные 5 минут превращали
+// «временно недоступен» в «плагин не видит треки по 5+ минут». Первые повторы чаще.
 let lbBlockedUntil = 0;
+let lbRetryStep = 0;
 let lbTested = false; // прошёл ли первый опрос LB после старта демона
 
 function lbAvailable() {
@@ -367,7 +370,11 @@ function lbUnavailable() {
 }
 
 function lbMarkBlocked() {
-  lbBlockedUntil = Date.now() + LB_RETRY_AFTER;
+  const waits = [60_000, 120_000, 300_000, 300_000];
+  const wait = waits[Math.min(lbRetryStep, waits.length - 1)];
+  lbRetryStep++;
+  lbBlockedUntil = Date.now() + wait;
+  return wait;
 }
 
 // Пауза/остановка: убираем арты бота с витрины один раз за «тихий» период.
@@ -513,15 +520,16 @@ async function pollOnce() {
       if (lb) {
         lastPollError = "";
         idleKnown = true;
+        lbRetryStep = 0; // источник ожил — сбрасываем backoff
       } else if (!cfg.statsfm_username) {
         idleKnown = true; // источник ответил, просто ничего свежего нет
       }
     } catch (e) {
-      // Таймаут/сеть = источник недоступен: не дёргаем его 5 минут.
+      // Таймаут/сеть = источник недоступен: backoff 1 → 2 → 5 → 5 мин.
       lbTested = true;
-      if (/timeout|aborted|ECONN|ETIMEDOUT|EHOSTUNREACH|ECONNRESET/i.test(String(e?.message))) {
-        lbMarkBlocked();
-        console.log(`[daemon] ListenBrainz unavailable (${e.message}), retry in ${LB_RETRY_AFTER / 60000} min`);
+      if (/timeout|aborted|ECONN|ETIMEDOUT|EHOSTUNREACH|ECONNRESET|JSON/i.test(String(e?.message))) {
+        const wait = lbMarkBlocked();
+        console.log(`[daemon] ListenBrainz unavailable (${e.message}), retry in ${Math.round(wait / 60000)} min`);
       } else if (!track) {
         lastPollError = `ListenBrainz: ${e.message}`;
       }
