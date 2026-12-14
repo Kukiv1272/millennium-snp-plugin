@@ -355,6 +355,53 @@ async function clearShowcaseIfIdle(cfg, idleKnown) {
   }
 }
 
+// --- Резолв обложки для треков без готового URL (ListenBrainz без mbid) ------
+// Единственный стабильно доступный источник без ключа — iTunes Search API.
+// Для русскоязычного контента результатов часто нет, тогда остаётся заглушка-градиент.
+const itunesCoverCache = new Map(); // "artist|album|title" -> url | ""
+
+async function resolveCover(track, proxy) {
+  if (track.coverUrl) return track;
+  const artist = track.artist || "";
+  const title = track.title || "";
+  if (!artist && !title) return track;
+
+  const key = `${artist}|${track.album || ""}|${title}`;
+  if (itunesCoverCache.has(key)) {
+    const url = itunesCoverCache.get(key);
+    if (url) return { ...track, coverUrl: url };
+    return track; // закешированный «мимо»
+  }
+
+  // term: artist + album точнее; без album — artist + title
+  const terms = [];
+  if (artist && track.album) terms.push(`${artist} ${track.album}`);
+  if (artist && title) terms.push(`${artist} ${title}`);
+  if (track.album) terms.push(track.album);
+
+  for (const term of terms) {
+    try {
+      const j = await fetchJson(
+        `https://itunes.apple.com/search?media=music&entity=album&limit=1&term=${encodeURIComponent(term)}`,
+        proxy || null,
+        8000
+      );
+      const url = j?.results?.[0]?.artworkUrl100 || "";
+      if (url) {
+        const big = url.replace(/\/\d+x\d+bb\.jpg$/, "/600x600bb.jpg");
+        itunesCoverCache.set(key, big);
+        console.log(`[cover] itunes: ${term.slice(0, 40)}`);
+        return { ...track, coverUrl: big };
+      }
+    } catch (e) {
+      console.log(`[cover] itunes failed: ${e.message}`);
+      break; // сеть/прокси лежат — не долбим остальные термы
+    }
+  }
+  itunesCoverCache.set(key, ""); // «мимо» — больше не ищем для этого трека
+  return track;
+}
+
 async function pollOnce() {
   applyCacheConfig();
   loadLastTrack();
@@ -423,6 +470,12 @@ async function pollOnce() {
     if (idleKnown) await applyStatus(null, cfg.status_enabled !== false);
     await clearShowcaseIfIdle(cfg, idleKnown);
     return;
+  }
+
+  // Обложка для треков без готового URL (ListenBrainz часто без mbid):
+  // ищем через iTunes и подставляем до записи nowplaying/заливки.
+  if (display && !display.coverUrl) {
+    display = await resolveCover(display, proxy);
   }
 
   writeNowPlaying(display);
