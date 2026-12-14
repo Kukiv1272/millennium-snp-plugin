@@ -49,8 +49,8 @@ const POLL_MS = 15000;
 const TICK_MS = 30000;
 
 function fmtBytes(n: number): string {
-	if (!n) return '0 ╨С';
-	const units = ['╨С', '╨Ъ╨С', '╨Ь╨С', '╨У╨С'];
+	if (!n) return '0 Б';
+	const units = ['Б', 'КБ', 'МБ', 'ГБ'];
 	let v = n;
 	let i = 0;
 	while (v >= 1024 && i < units.length - 1) {
@@ -61,19 +61,19 @@ function fmtBytes(n: number): string {
 }
 
 const TYPE_OPTIONS = [
-	{ data: 22, label: '╨Ш╨╖╨▒╤А╨░╨╜╨╜╨░╤П ╨╕╨╗╨╗╤О╤Б╤В╤А╨░╤Ж╨╕╤П (╨╛╨┤╨╜╨░ ╨▒╨╛╨╗╤М╤И╨░╤П)' },
-	{ data: 13, label: '╨Т╨╕╤В╤А╨╕╨╜╨░ ╨╕╨╗╨╗╤О╤Б╤В╤А╨░╤Ж╨╕╨╣ (2├Ч2)' },
+	{ data: 22, label: 'Избранная иллюстрация (одна большая)' },
+	{ data: 13, label: 'Витрина иллюстраций (2×2)' },
 ];
 
 const STRETCH_OPTIONS = [
-	{ data: 'wide', label: '╨У╨╛╤А╨╕╨╖╨╛╨╜╤В╨░╨╗╤М╨╜╨╛ (╨▒╨░╨╜╨╜╨╡╤А)' },
-	{ data: 'vertical', label: '╨Т╨╡╤А╤В╨╕╨║╨░╨╗╤М╨╜╨╛' },
-	{ data: 'none', label: '╨Ю╨▒╤Л╤З╨╜╨░╤П ╨║╨░╤А╤В╨╛╤З╨║╨░' },
+	{ data: 'wide', label: 'Горизонтально (баннер)' },
+	{ data: 'vertical', label: 'Вертикально' },
+	{ data: 'none', label: 'Обычная карточка' },
 ];
 
 const DEDUP_OPTIONS = [
-	{ data: 'album', label: '╨Я╨╛ ╨░╨╗╤М╨▒╨╛╨╝╤Г (╤А╨╡╨╢╨╡ ╨╖╨░╨╗╨╕╨▓╨║╨╕)' },
-	{ data: 'track', label: '╨Я╨╛ ╤В╤А╨╡╨║╤Г (╨▓╤Б╨╡╨│╨┤╨░ ╨░╨║╤В╤Г╨░╨╗╤М╨╜╨╛)' },
+	{ data: 'album', label: 'По альбому (реже заливки)' },
+	{ data: 'track', label: 'По треку (всегда актуально)' },
 ];
 
 
@@ -100,7 +100,7 @@ const SettingsContent = () => {
 	const [loginHint, setLoginHint] = useState<string | null>(null);
 	const [showAdvanced, setShowAdvanced] = useState(false);
 
-	// ╨в╨╡╨║╤Г╤Й╨╕╨╣ ╤В╤А╨╡╨║
+	// Текущий трек
 	useEffect(() => {
 		let alive = true;
 		console.log('[snp] -> getNowPlaying');
@@ -124,7 +124,7 @@ const SettingsContent = () => {
 		};
 	}, [tick, statsfm, listenbrainz]);
 
-	// ╨б╨╛╤Б╤В╨╛╤П╨╜╨╕╨╡ ╨▓╨╕╤В╤А╨╕╨╜╤Л ╨╕ ╨║╨╡╤И╨░
+	// Состояние витрины и кеша
 	const refreshState = () => {
 		console.log('[snp] -> getShowcaseState');
 		Promise.resolve(backend.getShowcaseState() as unknown as Promise<ShowcaseState>)
@@ -146,7 +146,7 @@ const SettingsContent = () => {
 		return () => clearInterval(id);
 	}, []);
 
-	// ╨Ю╤З╨╕╤Б╤В╨║╨░ ╨┐╨╛╨┤╤В╨▓╨╡╤А╨╢╨┤╨╡╨╜╨╕╤П ╤З╨╡╤А╨╡╨╖ 3 ╤Б╨╡╨║╤Г╨╜╨┤╤Л
+	// Очистка подтверждения через 3 секунды
 	useEffect(() => {
 		if (!confirmClear) return;
 		const id = setTimeout(() => setConfirmClear(false), 3000);
@@ -187,29 +187,29 @@ const SettingsContent = () => {
 		setBusy('login');
 		setLoginHint(null);
 		Promise.resolve(backend.openLogin() as unknown as Promise<{ ok: boolean }>)
-			.then((r) => setLoginHint(r?.ok ? '╨Ю╨║╨╜╨╛ ╨▓╤Е╨╛╨┤╨░ ╨╛╤В╨║╤А╤Л╤В╨╛ тАФ ╨▓╨╛╨╣╨┤╨╕ ╨▓ ╨╜╤С╨╝' : '╨Э╨╡ ╤Г╨┤╨░╨╗╨╛╤Б╤М ╨╛╤В╨║╤А╤Л╤В╤М ╨╛╨║╨╜╨╛'))
-			.catch(() => setLoginHint('╨Ъ╨╜╨╛╨┐╨║╨░ ╨╖╨░╤А╨░╨▒╨╛╤В╨░╨╡╤В ╨┐╨╛╤Б╨╗╨╡ ╨┐╨╡╤А╨╡╨╖╨░╨┐╤Г╤Б╨║╨░ Steam'))
+			.then((r) => setLoginHint(r?.ok ? 'Окно входа открыто — войди в нём' : 'Не удалось открыть окно'))
+			.catch(() => setLoginHint('Кнопка заработает после перезапуска Steam'))
 			.finally(() => setBusy(null));
 	};
 
 	const statusLine = login
 		? login.state === 'console'
-			? '╨Т╤Е╨╛╨┤: ╨▓╨╛╨╣╨┤╨╕ ╨▓ ╨╛╤В╨║╤А╤Л╨▓╤И╨╡╨╝╤Б╤П ╨╛╨║╨╜╨╡ ╨║╨╛╨╜╤Б╨╛╨╗╨╕'
+			? 'Вход: войди в открывшемся окне консоли'
 			: login.state === 'scanned'
-				? '╨Т╤Е╨╛╨┤: ╨╛╤В╤Б╨║╨░╨╜╨╕╤А╨╛╨▓╨░╨╜╨╛, ╨┐╨╛╨┤╤В╨▓╨╡╤А╨┤╨╕ ╨▓ ╨┐╤А╨╕╨╗╨╛╨╢╨╡╨╜╨╕╨╕'
+				? 'Вход: отсканировано, подтверди в приложении'
 				: login.state === 'error'
-					? `╨Т╤Е╨╛╨┤: ${login.detail || '╨╛╤И╨╕╨▒╨║╨░'}`
-					: `╨Т╤Е╨╛╨┤: ${login.state}`
+					? `Вход: ${login.detail || 'ошибка'}`
+					: `Вход: ${login.state}`
 		: track
-			? `${track.playing ? '╨Ш╨│╤А╨░╨╡╤В' : '╨Я╨░╤Г╨╖╨░'} ┬╖ ${track.artist} тАФ ${track.title}${track.source ? ` ┬╖ ${track.source}` : ''}`
-			: (error ?? '╨Ч╨░╨│╤А╤Г╨╖╨║╨░...');
+			? `${track.playing ? 'Играет' : 'Пауза'} · ${track.artist} — ${track.title}${track.source ? ` · ${track.source}` : ''}`
+			: (error ?? 'Загрузка...');
 
 	const last = state?.last;
 	const lastLine = last?.ts
-		? `${last.ok ? 'OK' : '╨Ю╤И╨╕╨▒╨║╨░'}${last.error ? `: ${last.error}` : ''}${last.removed != null ? ` ┬╖ ╤Г╨┤╨░╨╗╨╡╨╜╨╛: ${last.removed}` : ''}${last.reused ? ' ┬╖ ╨┐╨╡╤А╨╡╨╕╤Б╨┐╨╛╨╗╤М╨╖╨╛╨▓╨░╨╜ ╨░╤А╤В' : ''}`
-		: '╨Х╤Й╤С ╨╜╨╡ ╨╖╨░╨┐╤Г╤Б╨║╨░╨╗╨╛╤Б╤М';
+		? `${last.ok ? 'OK' : 'Ошибка'}${last.error ? `: ${last.error}` : ''}${last.removed != null ? ` · удалено: ${last.removed}` : ''}${last.reused ? ' · переиспользован арт' : ''}`
+		: 'Ещё не запускалось';
 
-	// ╨Т╤Е╨╛╨┤ ╨▓╤Л╨┐╨╛╨╗╨╜╨╡╨╜ (╤В╨╛╨║╨╡╨╜ ╤Б╨╛╤Е╤А╨░╨╜╤С╨╜, ╨┐╨░╨╜╨╡╨╗╤М ╨╜╨╡ ╨┐╤А╨╛╤Б╨╕╤В ╨╗╨╛╨│╨╕╨╜) тАФ ╨┐╤Г╨╜╨║╤В ╤Б╨║╤А╤Л╨▓╨░╨╡╨╝.
+	// Вход выполнен (токен сохранён, панель не просит логин) — пункт скрываем.
 	const showLogin = login !== null || loggedIn !== true;
 
 	return (
