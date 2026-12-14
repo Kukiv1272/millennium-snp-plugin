@@ -331,9 +331,14 @@ async function withProxyFirst(fn, proxy) {
 // только раз в этот интервал, между попытками считаем его «ничего не отвечает».
 const LB_RETRY_AFTER = 5 * 60 * 1000;
 let lbBlockedUntil = 0;
+let lbTested = false; // прошёл ли первый опрос LB после старта демона
 
 function lbAvailable() {
   return Date.now() >= lbBlockedUntil;
+}
+
+function lbUnavailable() {
+  return !lbTested || !lbAvailable();
 }
 
 function lbMarkBlocked() {
@@ -433,6 +438,7 @@ async function pollOnce() {
         (p) => pollListenbrainz(cfg.listenbrainz_username, fetchJson, p),
         proxy
       );
+      lbTested = true;
       if (lb && (lb.playing || !track)) track = lb;
       if (lb) {
         lastPollError = "";
@@ -442,6 +448,7 @@ async function pollOnce() {
       }
     } catch (e) {
       // Таймаут/сеть = источник недоступен: не дёргаем его 5 минут.
+      lbTested = true;
       if (/timeout|aborted|ECONN|ETIMEDOUT|EHOSTUNREACH|ECONNRESET/i.test(String(e?.message))) {
         lbMarkBlocked();
         console.log(`[daemon] ListenBrainz unavailable (${e.message}), retry in ${LB_RETRY_AFTER / 60000} min`);
@@ -462,6 +469,13 @@ async function pollOnce() {
   let display = track;
   if (!display && idleKnown && lastTrack) {
     display = { ...lastTrack, playing: false };
+  }
+  // Основной источник (LB) ушёл в cooldown — сеть недоступна, а не «ничего не
+  // играет». Раньше это трактовалось как простой: каждые ~2 мин сносились
+  // статус и витрина, а «оживал» плагин только после нового опроса через 5 мин.
+  if (!display && lbUnavailable() && lastTrack) {
+    display = { ...lastTrack, playing: false };
+    idleKnown = false; // сетевая ошибка: статус и витрину не трогаем
   }
   if (!display) {
     writeNowPlaying({ ok: false, error: idleKnown ? "nothing playing" : (lastPollError || "nothing playing") });
