@@ -391,7 +391,12 @@ function hasAllTokens(hay, needle) {
 }
 
 function artistMatches(resultArtist, artists) {
-  return artists.some((a) => hasAllTokens(resultArtist, a));
+  const flat = normText(resultArtist).replace(/ /g, "");
+  return artists.some((a) => {
+    if (hasAllTokens(resultArtist, a)) return true;
+    const needle = normText(a).replace(/ /g, "");
+    return needle.length > 2 && flat.includes(needle);
+  });
 }
 
 function albumTextMatches(resultName, names) {
@@ -440,8 +445,35 @@ async function deezerAlbumCover(term, proxy, artists, names) {
   return "";
 }
 
+async function yandexCover(terms, artists, names, title) {
+  for (const term of terms) {
+    try {
+      const j = await fetchJson(
+        `https://api.music.yandex.net/search?text=${encodeURIComponent(term)}&type=track&page=0`,
+        null,
+        8000
+      );
+      for (const item of j?.result?.tracks?.results || []) {
+        const artistName = (item?.artists || []).map((a) => a?.name || "").join(", ");
+        if (!artistMatches(artistName, artists)) continue;
+        const album = (item?.albums || [])[0] || {};
+        const trackName = item?.title || "";
+        const albumName = album.title || "";
+        if (title && !(hasAllTokens(trackName, title) || albumTextMatches(albumName, names))) continue;
+        const raw = album.coverUri || item?.coverUri || "";
+        if (!raw) continue;
+        return `https://${raw.replace("%%", "1000x1000")}`;
+      }
+    } catch (e) {
+      console.log(`[cover] yandex failed: ${e.message}`);
+      return "";
+    }
+  }
+  return "";
+}
+
 async function resolveCover(track, proxy) {
-  if (track.coverUrl) return track;
+  if (track.coverUrl && !/weserv\.nl|coverartarchive|archive\.org/.test(track.coverUrl)) return track;
   const title = track.title || "";
   const album = track.album || "";
   const artists = (track.artist || "")
@@ -461,6 +493,13 @@ async function resolveCover(track, proxy) {
   const terms = [];
   if (lead && album) terms.push(`${lead} ${album}`);
   if (lead && title) terms.push(`${lead} ${title}`);
+
+  const yandex = await yandexCover(terms, artists, names, title);
+  if (yandex) {
+    itunesCoverCache.set(key, yandex);
+    console.log(`[cover] yandex: ${lead} — ${album || title}`);
+    return { ...track, coverUrl: yandex };
+  }
 
   for (const term of terms) {
     try {
