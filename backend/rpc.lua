@@ -26,6 +26,7 @@ local function push_config()
         statsfm_username = cfg("statsfm_username", ""),
         listenbrainz_username = cfg("listenbrainz_username", ""),
         status_enabled = millennium.config.get("status_enabled") ~= false,
+        language = paths.language(),
         tokens_path = paths.root_tokens_path(),
         cache_dir = cache_dir(),
         showcase = {
@@ -116,6 +117,16 @@ end
 
 function getLastTrack()
     return paths.now_playing() or { ok = false }
+end
+
+function setLanguage(lang)
+    if type(lang) == "table" then
+        lang = lang.lang or lang.language or lang[1] or ""
+    end
+    local code = paths.set_language(lang)
+    push_config()
+    logger:info("language set to " .. tostring(code))
+    return { ok = true, lang = code }
 end
 
 function openLogin()

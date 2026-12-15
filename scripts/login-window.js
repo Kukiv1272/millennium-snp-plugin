@@ -2,18 +2,21 @@
 // (меню: QR-код в консоли / логин-пароль с Steam Guard). Открывается кнопкой
 // в настройках или бэкендом при старте Steam, если токена нет.
 import { interactiveLogin } from "../src/steam.js";
+import { setLanguage, t } from "../src/i18n.js";
 
-console.log("=== Вход в Steam для плагина Steam Now Playing ===\n");
+setLanguage(process.env.SNP_LANG);
+
+console.log(`${t("login_window_title")}\n`);
 
 interactiveLogin()
   .then(() => {
-    console.log("\nТокен сохранён — это окно можно закрыть.");
-    console.log("Вернись в настройки плагина в Steam.");
+    console.log(`\n${t("login_window_ok")}`);
+    console.log(t("login_window_back"));
     setTimeout(() => process.exit(0), 10000);
   })
   .catch((e) => {
-    console.error("\nОшибка входа:", e.message);
-    console.log("Окно останется открытым — закрой его и попробуй снова.");
+    console.error(`\n${t("login_window_error")}`, e.message);
+    console.log(t("login_window_kept"));
     // держим окно открытым, чтобы сообщение не пропало
     setInterval(() => {}, 60000);
   });

@@ -101,6 +101,11 @@ const dicts = {
     showcase_stretch_type13_hint: "  Витрина 2x2: растяжение рассчитано на избранную иллюстрацию (SHOWCASE_TYPE=22); если карточка в сетке смотрится криво — поставь stretch=none",
     showcase_slot_applying: "Назначаю слот {slot} -> витрина типа {type}...",
     showcase_slot_retrying: "Лимит держится — финальная попытка через 90с...",
+    login_window_title: "=== Вход в Steam для плагина Steam Now Playing ===",
+    login_window_ok: "Токен сохранён — это окно можно закрыть.",
+    login_window_back: "Вернись в настройки плагина в Steam.",
+    login_window_error: "Ошибка входа:",
+    login_window_kept: "Окно останется открытым — закрой его и попробуй снова.",
     showcase_slot_done: "Слот назначен — проверь профиль",
   },
   en: {
@@ -204,13 +209,26 @@ const dicts = {
     showcase_stretch_type13_hint: "  2x2 showcase: stretching is designed for featured artwork (SHOWCASE_TYPE=22); if the card looks wrong in the grid, set stretch=none",
     showcase_slot_applying: "Assigning slot {slot} -> showcase type {type}...",
     showcase_slot_retrying: "Still rate-limited — final attempt in 90s...",
+    login_window_title: "=== Steam login for the Steam Now Playing plugin ===",
+    login_window_ok: "Token saved - you can close this window.",
+    login_window_back: "Go back to the plugin settings in Steam.",
+    login_window_error: "Login failed:",
+    login_window_kept: "The window stays open - close it and try again.",
     showcase_slot_done: "Slot assigned — check your profile",
   },
 };
 
+let forced = null;
+
+export function setLanguage(value) {
+  const code = String(value || "").toLowerCase().slice(0, 2);
+  forced = dicts[code] ? code : "en";
+  return forced;
+}
+
 export function t(key, params = {}) {
-  const raw = (process.env.LANG || "ru").toLowerCase();
-  const lang = dicts[raw.slice(0, 2)] ? raw.slice(0, 2) : "ru";
+  const env = (process.env.LANG || process.env.SNP_LANG || "ru").toLowerCase();
+  const lang = forced || (dicts[env.slice(0, 2)] ? env.slice(0, 2) : "ru");
   const dict = dicts[lang];
   let str = dict[key] ?? dicts.ru[key] ?? key;
   for (const [k, v] of Object.entries(params)) {

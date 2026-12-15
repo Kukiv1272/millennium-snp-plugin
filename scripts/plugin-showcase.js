@@ -573,6 +573,7 @@ async function pollOnce() {
   
   
   if (!cfg) return;
+  applyStatusLanguage(cfg.language);
   const proxy = await detectProxy();
   let track = null;
   let idleKnown = false; 
@@ -779,10 +780,24 @@ async function ensureSession() {
 }
 
 
-const STATUS_TEMPLATE = process.env.STATUS_TEMPLATE || "Слушаю {title} • {artist}";
+const STATUS_TEMPLATES = {
+  ru: "Слушаю {title} • {artist}",
+  en: "Listening to {title} • {artist}",
+};
+let STATUS_TEMPLATE = process.env.STATUS_TEMPLATE || STATUS_TEMPLATES.ru;
 let lastStatusText = null;
 let lastStatusAt = 0;
 let lastStatusFailAt = 0;
+
+function applyStatusLanguage(language) {
+  if (process.env.STATUS_TEMPLATE) return;
+  const code = String(language || "").toLowerCase().slice(0, 2) === "ru" ? "ru" : "en";
+  const next = STATUS_TEMPLATES[code];
+  if (next === STATUS_TEMPLATE) return;
+  STATUS_TEMPLATE = next;
+  lastStatusText = null;
+  lastStatusAt = 0;
+}
 
 function formatStatus(track) {
   return STATUS_TEMPLATE

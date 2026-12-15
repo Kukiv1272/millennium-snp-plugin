@@ -108,6 +108,39 @@ local function data_tokens_path()
     return base .. "\\tokens.json"
 end
 
+local function data_language_path()
+    local base = data_dir()
+    if not base then return nil end
+    return base .. "\\language.txt"
+end
+
+function M.language()
+    local path = data_language_path()
+    if path then
+        local f = io.open(path, "r")
+        if f then
+            local body = f:read("*a")
+            f:close()
+            local code = body and body:lower():match("^%s*([a-z]+)")
+            if code == "ru" or code == "en" then return code end
+        end
+    end
+    return "ru"
+end
+
+function M.set_language(value)
+    local raw = tostring(value or ""):lower():match("^%s*([a-z]+)") or ""
+    local code = raw:sub(1, 2)
+    if code ~= "ru" and code ~= "en" then code = "en" end
+    local path = data_language_path()
+    if not path then return M.language() end
+    local f = io.open(path, "wb")
+    if not f then return M.language() end
+    f:write(code)
+    f:close()
+    return code
+end
+
 function M.root_tokens_path()
     local candidates = {}
     local data_path = data_tokens_path()
@@ -481,6 +514,7 @@ function M.open_login_window()
     }
     local tokens = data_tokens_path()
     if tokens then lines[#lines + 1] = 'set "SNP_TOKENS_FILE=' .. tokens .. '"' end
+    lines[#lines + 1] = 'set "SNP_LANG=' .. M.language() .. '"'
     lines[#lines + 1] = q(node) .. " " .. q(login_js)
     lines[#lines + 1] = "pause"
     write_all(batch, table.concat(lines, "\r\n"))
