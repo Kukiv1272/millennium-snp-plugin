@@ -60,10 +60,24 @@ interface RpcFfi {
 function call<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
 	const w = window as unknown as { MILLENNIUM_API?: RpcApi; Millennium?: RpcApi; MILLENNIUM_PRIVATE_INTERNAL_FOREIGN_FUNCTION_INTERFACE_DO_NOT_USE?: RpcFfi };
 	const api = w.MILLENNIUM_API ?? w.Millennium;
-	if (api?.callServerMethod) return api.callServerMethod(PLUGIN_ID, name, args) as Promise<T>;
 	const ffi = w.MILLENNIUM_PRIVATE_INTERNAL_FOREIGN_FUNCTION_INTERFACE_DO_NOT_USE;
-	if (ffi) return ffi.call(0, PLUGIN_ID, name, args) as Promise<T>;
-	return Promise.reject(new Error('Millennium RPC недоступен'));
+	const run = api?.callServerMethod
+		? () => api.callServerMethod!(PLUGIN_ID, name, args)
+		: ffi
+			? () => ffi.call(0, PLUGIN_ID, name, args)
+			: null;
+	if (!run) return Promise.reject(new Error('Millennium RPC недоступен'));
+	return run().then((res) => {
+		let value: unknown = res;
+		for (let i = 0; i < 2 && typeof value === 'string'; i++) {
+			try {
+				value = JSON.parse(value);
+			} catch {
+				break;
+			}
+		}
+		return value as T;
+	});
 }
 
 function fmtBytes(n: number): string {
