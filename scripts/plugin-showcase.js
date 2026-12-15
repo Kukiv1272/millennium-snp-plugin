@@ -235,6 +235,15 @@ function saveLastTrack(track) {
 }
 
 
+function lastTrackAge() {
+  try {
+    return Date.now() - fs.statSync(LASTTRACK_FILE).mtimeMs;
+  } catch {
+    return Infinity;
+  }
+}
+
+
 const PROXY_PORTS = [10809, "socks5://127.0.0.1:10808", 7890, 7897, 1080, 2080, 8889];
 const SOCKS_PORT = 10808; 
 let proxyCache = { at: 0, url: null };
@@ -543,6 +552,7 @@ async function pollOnce() {
     
     lastAutoKey = "";
     lastAutoTs = 0;
+    if (lastTrackAge() <= PAUSE_MAX_AGE_MS) return;
     await clearShowcaseIfIdle(cfg, idleKnown);
     return;
   }
@@ -668,7 +678,7 @@ async function applyStatus(track, enabled = true) {
     } catch {}
     return;
   }
-  if (!track || !track.title || track.playing === false) {
+  if (!track || !track.title) {
     if (lastStatusText === null || !sessionMod) return;
     try {
       sessionMod.clearNowPlaying();
