@@ -1,4 +1,4 @@
-import {
+﻿import {
 	definePlugin,
 	Field,
 	DialogButton,
@@ -49,8 +49,8 @@ const POLL_MS = 15000;
 const TICK_MS = 30000;
 
 function fmtBytes(n: number): string {
-	if (!n) return '0 Б';
-	const units = ['Б', 'КБ', 'МБ', 'ГБ'];
+	if (!n) return '0 Р‘';
+	const units = ['Р‘', 'РљР‘', 'РњР‘', 'Р“Р‘'];
 	let v = n;
 	let i = 0;
 	while (v >= 1024 && i < units.length - 1) {
@@ -61,19 +61,19 @@ function fmtBytes(n: number): string {
 }
 
 const TYPE_OPTIONS = [
-	{ data: 22, label: 'Избранная иллюстрация (одна большая)' },
-	{ data: 13, label: 'Витрина иллюстраций (2×2)' },
+	{ data: 22, label: 'РР·Р±СЂР°РЅРЅР°СЏ РёР»Р»СЋСЃС‚СЂР°С†РёСЏ (РѕРґРЅР° Р±РѕР»СЊС€Р°СЏ)' },
+	{ data: 13, label: 'Р’РёС‚СЂРёРЅР° РёР»Р»СЋСЃС‚СЂР°С†РёР№ (2Г—2)' },
 ];
 
 const STRETCH_OPTIONS = [
-	{ data: 'wide', label: 'Горизонтально (баннер)' },
-	{ data: 'vertical', label: 'Вертикально' },
-	{ data: 'none', label: 'Обычная карточка' },
+	{ data: 'wide', label: 'Р“РѕСЂРёР·РѕРЅС‚Р°Р»СЊРЅРѕ (Р±Р°РЅРЅРµСЂ)' },
+	{ data: 'vertical', label: 'Р’РµСЂС‚РёРєР°Р»СЊРЅРѕ' },
+	{ data: 'none', label: 'РћР±С‹С‡РЅР°СЏ РєР°СЂС‚РѕС‡РєР°' },
 ];
 
 const DEDUP_OPTIONS = [
-	{ data: 'album', label: 'По альбому (реже заливки)' },
-	{ data: 'track', label: 'По треку (всегда актуально)' },
+	{ data: 'album', label: 'РџРѕ Р°Р»СЊР±РѕРјСѓ (СЂРµР¶Рµ Р·Р°Р»РёРІРєРё)' },
+	{ data: 'track', label: 'РџРѕ С‚СЂРµРєСѓ (РІСЃРµРіРґР° Р°РєС‚СѓР°Р»СЊРЅРѕ)' },
 ];
 
 
@@ -187,79 +187,78 @@ const SettingsContent = () => {
 		setBusy('login');
 		setLoginHint(null);
 		Promise.resolve(backend.openLogin() as unknown as Promise<{ ok: boolean }>)
-			.then((r) => setLoginHint(r?.ok ? 'Окно входа открыто — войди в нём' : 'Не удалось открыть окно'))
-			.catch(() => setLoginHint('Кнопка заработает после перезапуска Steam'))
+			.then((r) => setLoginHint(r?.ok ? 'РћРєРЅРѕ РІС…РѕРґР° РѕС‚РєСЂС‹С‚Рѕ вЂ” РІРѕР№РґРё РІ РЅС‘Рј' : 'РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ РѕРєРЅРѕ'))
+			.catch(() => setLoginHint('РљРЅРѕРїРєР° Р·Р°СЂР°Р±РѕС‚Р°РµС‚ РїРѕСЃР»Рµ РїРµСЂРµР·Р°РїСѓСЃРєР° Steam'))
 			.finally(() => setBusy(null));
 	};
 
 	const statusLine = login
 		? login.state === 'console'
-			? 'Вход: войди в открывшемся окне консоли'
+			? 'Р’С…РѕРґ: РІРѕР№РґРё РІ РѕС‚РєСЂС‹РІС€РµРјСЃСЏ РѕРєРЅРµ РєРѕРЅСЃРѕР»Рё'
 			: login.state === 'scanned'
-				? 'Вход: отсканировано, подтверди в приложении'
+				? 'Р’С…РѕРґ: РѕС‚СЃРєР°РЅРёСЂРѕРІР°РЅРѕ, РїРѕРґС‚РІРµСЂРґРё РІ РїСЂРёР»РѕР¶РµРЅРёРё'
 				: login.state === 'error'
-					? `Вход: ${login.detail || 'ошибка'}`
-					: `Вход: ${login.state}`
+					? `Р’С…РѕРґ: ${login.detail || 'РѕС€РёР±РєР°'}`
+					: `Р’С…РѕРґ: ${login.state}`
 		: track
-			? `${track.playing ? 'Играет' : 'Пауза'} · ${track.artist} — ${track.title}${track.source ? ` · ${track.source}` : ''}`
-			: (error ?? 'Загрузка...');
+			? `${track.playing ? 'РРіСЂР°РµС‚' : 'РџР°СѓР·Р°'} В· ${track.artist} вЂ” ${track.title}${track.source ? ` В· ${track.source}` : ''}`
+			: (error ?? 'Р—Р°РіСЂСѓР·РєР°...');
 
 	const last = state?.last;
 	const lastLine = last?.ts
-		? `${last.ok ? 'OK' : 'Ошибка'}${last.error ? `: ${last.error}` : ''}${last.removed != null ? ` · удалено: ${last.removed}` : ''}${last.reused ? ' · переиспользован арт' : ''}`
-		: 'Ещё не запускалось';
+		? `${last.ok ? 'OK' : 'РћС€РёР±РєР°'}${last.error ? `: ${last.error}` : ''}${last.removed != null ? ` В· СѓРґР°Р»РµРЅРѕ: ${last.removed}` : ''}${last.reused ? ' В· РїРµСЂРµРёСЃРїРѕР»СЊР·РѕРІР°РЅ Р°СЂС‚' : ''}`
+		: 'Р•С‰С‘ РЅРµ Р·Р°РїСѓСЃРєР°Р»РѕСЃСЊ';
 
 	
 	const showLogin = login !== null || loggedIn !== true;
 
 	return (
 		<>
-			{}
 			<Field
 				label="stats.fm username"
-				description="Источник текущего трека"
+				description="РСЃС‚РѕС‡РЅРёРє С‚РµРєСѓС‰РµРіРѕ С‚СЂРµРєР°"
 				icon={<IconsModule.Settings />}
 				bottomSeparator="standard"
 				childrenLayout="below"
 			>
-				<TextField value={statsfm ?? ''} placeholder="ник на stats.fm" bShowClearAction onChange={(e) => setStatsfm(e.target.value)} />
+				<TextField value={statsfm ?? ''} placeholder="РЅРёРє РЅР° stats.fm" bShowClearAction onChange={(e) => setStatsfm(e.target.value)} />
 			</Field>
 
 			<Field
 				label="ListenBrainz username"
-				description="Второй источник: «сейчас играет» и прослушивания за последние 30 минут"
+				description="Р’С‚РѕСЂРѕР№ РёСЃС‚РѕС‡РЅРёРє: В«СЃРµР№С‡Р°СЃ РёРіСЂР°РµС‚В» Рё РїСЂРѕСЃР»СѓС€РёРІР°РЅРёСЏ Р·Р° РїРѕСЃР»РµРґРЅРёРµ 30 РјРёРЅСѓС‚"
 				icon={<IconsModule.Settings />}
 				bottomSeparator="standard"
 				childrenLayout="below"
 			>
-				<TextField value={listenbrainz ?? ''} placeholder="ник на listenbrainz.org" bShowClearAction onChange={(e) => setListenbrainz(e.target.value)} />
+				<TextField value={listenbrainz ?? ''} placeholder="РЅРёРє РЅР° listenbrainz.org" bShowClearAction onChange={(e) => setListenbrainz(e.target.value)} />
 			</Field>
 
 			{showLogin ? (
 				<Field
-					label="Вход в Steam"
+					label="Р’С…РѕРґ РІ Steam"
 					description={
 						loginHint ??
 						(login && login.state !== 'ok'
 							? login.state === 'console'
-								? 'Открылось окно консоли — войди там (QR или логин-пароль). После входа это сообщение пропадёт.'
+								? 'РћС‚РєСЂС‹Р»РѕСЃСЊ РѕРєРЅРѕ РєРѕРЅСЃРѕР»Рё вЂ” РІРѕР№РґРё С‚Р°Рј (QR РёР»Рё Р»РѕРіРёРЅ-РїР°СЂРѕР»СЊ). РџРѕСЃР»Рµ РІС…РѕРґР° СЌС‚Рѕ СЃРѕРѕР±С‰РµРЅРёРµ РїСЂРѕРїР°РґС‘С‚.'
 								: login.state === 'scanned'
-									? 'Отсканировано — подтверди вход в приложении'
-									: `Вход: ${login.detail || login.state}`
-							: 'Откроется окно консоли: QR-код или логин с паролем')
+									? 'РћС‚СЃРєР°РЅРёСЂРѕРІР°РЅРѕ вЂ” РїРѕРґС‚РІРµСЂРґРё РІС…РѕРґ РІ РїСЂРёР»РѕР¶РµРЅРёРё'
+									: `Р’С…РѕРґ: ${login.detail || login.state}`
+							: 'РћС‚РєСЂРѕРµС‚СЃСЏ РѕРєРЅРѕ РєРѕРЅСЃРѕР»Рё: QR-РєРѕРґ РёР»Рё Р»РѕРіРёРЅ СЃ РїР°СЂРѕР»РµРј')
 					}
 					icon={<IconsModule.Settings />}
 					bottomSeparator="standard"
 				>
 					<DialogButton onClick={doOpenLogin} disabled={busy === 'login'}>
-						{login?.state === 'console' ? 'Открыть окно ещё раз' : 'Открыть окно входа'}
+						{login?.state === 'console' ? 'РћС‚РєСЂС‹С‚СЊ РѕРєРЅРѕ РµС‰С‘ СЂР°Р·' : 'РћС‚РєСЂС‹С‚СЊ РѕРєРЅРѕ РІС…РѕРґР°'}
 					</DialogButton>
 				</Field>
 			) : null}
 
 			<Field
-				label="Витрина профиля"
-				description="Показывать карточку трека в витрине профиля"
+				label="Р’РёС‚СЂРёРЅР° РїСЂРѕС„РёР»СЏ"
+				description="РџРѕРєР°Р·С‹РІР°С‚СЊ РєР°СЂС‚РѕС‡РєСѓ С‚СЂРµРєР° РІ РІРёС‚СЂРёРЅРµ РїСЂРѕС„РёР»СЏ"
 				icon={<IconsModule.Settings />}
 				bottomSeparator="standard"
 			>
@@ -267,16 +266,16 @@ const SettingsContent = () => {
 			</Field>
 
 			<Field
-				label="Статус «Играет в …»"
-				description="Показывать трек в статусе профиля"
+				label="РЎС‚Р°С‚СѓСЃ В«РРіСЂР°РµС‚ РІ вЂ¦В»"
+				description="РџРѕРєР°Р·С‹РІР°С‚СЊ С‚СЂРµРє РІ СЃС‚Р°С‚СѓСЃРµ РїСЂРѕС„РёР»СЏ"
 				icon={<IconsModule.Checkmark />}
 				bottomSeparator="standard"
 			>
 				<Toggle value={statusEnabled !== false} onChange={(v) => setStatusEnabled(v)} />
 			</Field>
 
-			<Field label="Сейчас играет" description={statusLine} icon={<IconsModule.Checkmark />} bottomSeparator="standard">
-				<DialogButton onClick={() => setTick((t) => t + 1)}>Обновить</DialogButton>
+			<Field label="РЎРµР№С‡Р°СЃ РёРіСЂР°РµС‚" description={statusLine} icon={<IconsModule.Checkmark />} bottomSeparator="standard">
+				<DialogButton onClick={() => setTick((t) => t + 1)}>РћР±РЅРѕРІРёС‚СЊ</DialogButton>
 			</Field>
 
 			{track?.coverUrl ? (
@@ -287,16 +286,15 @@ const SettingsContent = () => {
 				/>
 			) : null}
 
-			{}
 			<Field bottomSeparator={showAdvanced ? 'standard' : 'thick'}>
 				<DialogButton onClick={() => setShowAdvanced((v) => !v)}>
-					{showAdvanced ? 'Свернуть' : 'Дополнительно'}
+					{showAdvanced ? 'РЎРІРµСЂРЅСѓС‚СЊ' : 'Р”РѕРїРѕР»РЅРёС‚РµР»СЊРЅРѕ'}
 				</DialogButton>
 			</Field>
 
 			{showAdvanced ? (
 				<>
-					<Field label="Тип витрины" bottomSeparator="standard">
+					<Field label="РўРёРї РІРёС‚СЂРёРЅС‹" bottomSeparator="standard">
 						<Dropdown
 							rgOptions={TYPE_OPTIONS}
 							selectedOption={TYPE_OPTIONS.findIndex((o) => o.data === (type ?? 22))}
@@ -305,7 +303,7 @@ const SettingsContent = () => {
 						/>
 					</Field>
 
-					<Field label="Ориентация" bottomSeparator="standard">
+					<Field label="РћСЂРёРµРЅС‚Р°С†РёСЏ" bottomSeparator="standard">
 						<Dropdown
 							rgOptions={STRETCH_OPTIONS}
 							selectedOption={STRETCH_OPTIONS.findIndex((o) => o.data === (stretch ?? 'wide'))}
@@ -314,7 +312,7 @@ const SettingsContent = () => {
 						/>
 					</Field>
 
-					<Field label="Номер витрины" description="Слот на профиле, с нуля" bottomSeparator="standard">
+					<Field label="РќРѕРјРµСЂ РІРёС‚СЂРёРЅС‹" description="РЎР»РѕС‚ РЅР° РїСЂРѕС„РёР»Рµ, СЃ РЅСѓР»СЏ" bottomSeparator="standard">
 						<TextField
 							value={slot ?? '0'}
 							mustBeNumeric
@@ -323,7 +321,7 @@ const SettingsContent = () => {
 						/>
 					</Field>
 
-					<Field label="Дедупликация" bottomSeparator="standard">
+					<Field label="Р”РµРґСѓРїР»РёРєР°С†РёСЏ" bottomSeparator="standard">
 						<Dropdown
 							rgOptions={DEDUP_OPTIONS}
 							selectedOption={DEDUP_OPTIONS.findIndex((o) => o.data === (dedup ?? 'album'))}
@@ -333,42 +331,42 @@ const SettingsContent = () => {
 					</Field>
 
 					<Field
-						label="Чистить при закрытии Steam"
-						description="Удалять арты бота из галереи при выгрузке плагина"
+						label="Р§РёСЃС‚РёС‚СЊ РїСЂРё Р·Р°РєСЂС‹С‚РёРё Steam"
+						description="РЈРґР°Р»СЏС‚СЊ Р°СЂС‚С‹ Р±РѕС‚Р° РёР· РіР°Р»РµСЂРµРё РїСЂРё РІС‹РіСЂСѓР·РєРµ РїР»Р°РіРёРЅР°"
 						bottomSeparator="standard"
 					>
 						<Toggle value={clearOnExit === true} onChange={setClearOnExit} />
 					</Field>
 
-					<Field label="Состояние" description={lastLine} bottomSeparator="standard">
+					<Field label="РЎРѕСЃС‚РѕСЏРЅРёРµ" description={lastLine} bottomSeparator="standard">
 						<DialogButton onClick={doUpload} disabled={busy === 'upload'}>
-							{busy === 'upload' ? '...' : 'Залить сейчас'}
+							{busy === 'upload' ? '...' : 'Р—Р°Р»РёС‚СЊ СЃРµР№С‡Р°СЃ'}
 						</DialogButton>
 					</Field>
 
-					<Field label="Арты бота" description="Удалить все карточки бота из «Иллюстраций»" bottomSeparator="standard">
+					<Field label="РђСЂС‚С‹ Р±РѕС‚Р°" description="РЈРґР°Р»РёС‚СЊ РІСЃРµ РєР°СЂС‚РѕС‡РєРё Р±РѕС‚Р° РёР· В«РР»Р»СЋСЃС‚СЂР°С†РёР№В»" bottomSeparator="standard">
 						<DialogButton onClick={doCleanup} disabled={busy === 'cleanup'}>
-							{busy === 'cleanup' ? '...' : 'Очистить витрину'}
+							{busy === 'cleanup' ? '...' : 'РћС‡РёСЃС‚РёС‚СЊ РІРёС‚СЂРёРЅСѓ'}
 						</DialogButton>
 					</Field>
 
 					<Field
-						label="Кеш карточек"
-						description={state ? `${fmtBytes(state.cache_bytes)} · ${state.cache_files} файлов${state.daemon ? '' : ' · демон не запущен'}` : '...'}
+						label="РљРµС€ РєР°СЂС‚РѕС‡РµРє"
+						description={state ? `${fmtBytes(state.cache_bytes)} В· ${state.cache_files} С„Р°Р№Р»РѕРІ${state.daemon ? '' : ' В· РґРµРјРѕРЅ РЅРµ Р·Р°РїСѓС‰РµРЅ'}` : '...'}
 						bottomSeparator="standard"
 					>
 						<DialogButton onClick={doClearCache} disabled={busy === 'cache'}>
-							{confirmClear ? 'Точно удалить?' : 'Очистить кеш'}
+							{confirmClear ? 'РўРѕС‡РЅРѕ СѓРґР°Р»РёС‚СЊ?' : 'РћС‡РёСЃС‚РёС‚СЊ РєРµС€'}
 						</DialogButton>
 					</Field>
 
 					<Field
-						label="Повторный вход в Steam"
-						description="Открыть окно входа заново (QR или логин-пароль)"
+						label="РџРѕРІС‚РѕСЂРЅС‹Р№ РІС…РѕРґ РІ Steam"
+						description="РћС‚РєСЂС‹С‚СЊ РѕРєРЅРѕ РІС…РѕРґР° Р·Р°РЅРѕРІРѕ (QR РёР»Рё Р»РѕРіРёРЅ-РїР°СЂРѕР»СЊ)"
 						bottomSeparator="thick"
 					>
 						<DialogButton onClick={doOpenLogin} disabled={busy === 'login'}>
-							{busy === 'login' ? '...' : 'Открыть окно входа'}
+							{busy === 'login' ? '...' : 'РћС‚РєСЂС‹С‚СЊ РѕРєРЅРѕ РІС…РѕРґР°'}
 						</DialogButton>
 					</Field>
 				</>
