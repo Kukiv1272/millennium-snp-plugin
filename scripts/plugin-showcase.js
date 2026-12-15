@@ -913,8 +913,29 @@ async function runCommand(c) {
   }
 }
 
+function setupDaemonLog() {
+  const file = path.join(os.tmpdir(), "snp-daemon.log");
+  try {
+    if (fs.statSync(file).size > 2 * 1024 * 1024) fs.truncateSync(file, 0);
+  } catch {}
+  const stream = fs.createWriteStream(file, { flags: "a" });
+  const write = (...args) => {
+    const line = args
+      .map((a) => {
+        if (typeof a === "string") return a;
+        if (a instanceof Error) return a.stack || a.message;
+        return String(a);
+      })
+      .join(" ");
+    stream.write(line + "\n");
+  };
+  console.log = write;
+  console.error = write;
+  console.warn = write;
+}
+
 async function startDaemon() {
-  
+  setupDaemonLog();
   applyCacheConfig();
 
   
