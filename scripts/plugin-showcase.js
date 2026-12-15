@@ -379,7 +379,9 @@ async function resolveCover(track, proxy) {
   const title = track.title || "";
   
   
-  const artist = (track.artist || "").split(",")[0].trim();
+  // Разделители исполнителей бывают разные: «,», « и », «&», «feat.», «x».
+  // Deezer не находит альбом по строке с несколькими исполнителями — берём первого.
+  const artist = (track.artist || "").split(/\s*(?:,| и | & | feat\. | feat | x | X )\s*/)[0].trim();
   if (!artist && !title) return track;
 
   const key = `${artist}|${track.album || ""}|${title}`;
