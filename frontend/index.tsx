@@ -47,6 +47,24 @@ interface ShowcaseState {
 
 const POLL_MS = 15000;
 const TICK_MS = 30000;
+const PLUGIN_ID = 'com.kukiv1272.snp';
+
+interface RpcApi {
+	callServerMethod?: (plugin: string, method: string, args?: unknown) => Promise<unknown>;
+}
+
+interface RpcFfi {
+	call: (payloadType: number, plugin: string, method: string, args?: unknown) => Promise<unknown>;
+}
+
+function call<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+	const w = window as unknown as { MILLENNIUM_API?: RpcApi; Millennium?: RpcApi; MILLENNIUM_PRIVATE_INTERNAL_FOREIGN_FUNCTION_INTERFACE_DO_NOT_USE?: RpcFfi };
+	const api = w.MILLENNIUM_API ?? w.Millennium;
+	if (api?.callServerMethod) return api.callServerMethod(PLUGIN_ID, name, args) as Promise<T>;
+	const ffi = w.MILLENNIUM_PRIVATE_INTERNAL_FOREIGN_FUNCTION_INTERFACE_DO_NOT_USE;
+	if (ffi) return ffi.call(0, PLUGIN_ID, name, args) as Promise<T>;
+	return Promise.reject(new Error('Millennium RPC недоступен'));
+}
 
 function fmtBytes(n: number): string {
 	if (!n) return '0 Б';
@@ -104,7 +122,7 @@ const SettingsContent = () => {
 	useEffect(() => {
 		let alive = true;
 		console.log('[snp] -> getNowPlaying');
-		Promise.resolve(backend.getNowPlaying() as unknown as Promise<NowPlaying>)
+		Promise.resolve(call<NowPlaying>('getNowPlaying'))
 			.then((r) => {
 				if (!alive) return;
 				console.log('[snp] <- getNowPlaying', r?.ok, r?.error ?? '');
@@ -127,7 +145,7 @@ const SettingsContent = () => {
 	
 	const refreshState = () => {
 		console.log('[snp] -> getShowcaseState');
-		Promise.resolve(backend.getShowcaseState() as unknown as Promise<ShowcaseState>)
+		Promise.resolve(call<ShowcaseState>('getShowcaseState'))
 			.then((s) => {
 				console.log('[snp] <- getShowcaseState', s?.cache_bytes, s?.cache_files, s?.daemon);
 				setState(s);
@@ -155,7 +173,7 @@ const SettingsContent = () => {
 
 	const doUpload = () => {
 		setBusy('upload');
-		Promise.resolve(backend.uploadNow() as unknown as Promise<{ ok: boolean; error?: string }>)
+		Promise.resolve(call<{ ok: boolean; error?: string }>('uploadNow'))
 			.finally(() => {
 				setBusy(null);
 				setTimeout(refreshState, 4000);
@@ -164,7 +182,7 @@ const SettingsContent = () => {
 
 	const doCleanup = () => {
 		setBusy('cleanup');
-		Promise.resolve(backend.cleanupShowcase() as unknown as Promise<unknown>).finally(() => {
+		Promise.resolve(call('cleanupShowcase')).finally(() => {
 			setBusy(null);
 			setTimeout(refreshState, 4000);
 		});
@@ -177,7 +195,7 @@ const SettingsContent = () => {
 		}
 		setConfirmClear(false);
 		setBusy('cache');
-		Promise.resolve(backend.clearCache() as unknown as Promise<unknown>).finally(() => {
+		Promise.resolve(call('clearCache')).finally(() => {
 			setBusy(null);
 			setTimeout(refreshState, 2500);
 		});
@@ -186,7 +204,7 @@ const SettingsContent = () => {
 	const doOpenLogin = () => {
 		setBusy('login');
 		setLoginHint(null);
-		Promise.resolve(backend.openLogin() as unknown as Promise<{ ok: boolean }>)
+		Promise.resolve(call<{ ok: boolean }>('openLogin'))
 			.then((r) => setLoginHint(r?.ok ? 'Окно входа открыто — войди в нём' : 'Не удалось открыть окно'))
 			.catch(() => setLoginHint('Кнопка заработает после перезапуска Steam'))
 			.finally(() => setBusy(null));
@@ -221,7 +239,7 @@ const SettingsContent = () => {
 				bottomSeparator="standard"
 				childrenLayout="below"
 			>
-				<TextField value={statsfm ?? ''} placeholder="РЅРёРє РЅР° stats.fm" bShowClearAction onChange={(e) => setStatsfm(e.target.value)} />
+				<TextField value={statsfm ?? ''} placeholder="ник на stats.fm" bShowClearAction onChange={(e) => setStatsfm(e.target.value)} />
 			</Field>
 
 			<Field
@@ -231,7 +249,7 @@ const SettingsContent = () => {
 				bottomSeparator="standard"
 				childrenLayout="below"
 			>
-				<TextField value={listenbrainz ?? ''} placeholder="РЅРёРє РЅР° listenbrainz.org" bShowClearAction onChange={(e) => setListenbrainz(e.target.value)} />
+				<TextField value={listenbrainz ?? ''} placeholder="ник на listenbrainz.org" bShowClearAction onChange={(e) => setListenbrainz(e.target.value)} />
 			</Field>
 
 			{showLogin ? (
@@ -382,7 +400,7 @@ export default definePlugin(() => {
 	
 	setInterval(() => {
 		console.log('[snp] -> tick');
-		Promise.resolve(backend.tick() as unknown as Promise<unknown>)
+		Promise.resolve(call('tick'))
 			.then((r) => console.log('[snp] <- tick', JSON.stringify(r)))
 			.catch((e) => console.log('[snp] !! tick', String(e)));
 	}, TICK_MS);
