@@ -367,76 +367,163 @@ async function clearShowcaseIfIdle(cfg, idleKnown) {
 }
 
 
-const itunesCoverCache = new Map(); 
+const itunesCoverCache = new Map();
 
-async function deezerCover(term, proxy) {
-  if (!proxy) return ""; 
+
+function normText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[^0-9a-zа-я]+/g, " ")
+    .trim();
+}
+
+function tokenSet(value) {
+  const n = normText(value);
+  return n ? n.split(" ") : [];
+}
+
+function hasAllTokens(hay, needle) {
+  const need = tokenSet(needle);
+  if (!need.length) return false;
+  const have = new Set(tokenSet(hay));
+  return need.every((t) => have.has(t));
+}
+
+function artistMatches(resultArtist, artists) {
+  return artists.some((a) => hasAllTokens(resultArtist, a));
+}
+
+function albumTextMatches(resultName, names) {
+  return names.some((n) => n && hasAllTokens(resultName, n));
+}
+
+function itunesArtwork(result) {
+  const url = result?.artworkUrl100 || "";
+  if (!url) return "";
+  return url.replace(/\/\d+x\d+bb\.jpg$/, "/600x600bb.jpg");
+}
+
+async function deezerTrackCover(term, proxy, artists, title) {
+  if (!proxy) return "";
   try {
     const j = await fetchJson(
-      `https://api.deezer.com/search/album?limit=1&q=${encodeURIComponent(term)}`,
+      `https://api.deezer.com/search?limit=15&q=${encodeURIComponent(term)}`,
       proxy,
       8000
     );
-    return j?.data?.[0]?.cover_big || j?.data?.[0]?.cover_medium || "";
-  } catch {
-    return "";
-  }
+    for (const item of j?.data || []) {
+      if (!artistMatches(item?.artist?.name, artists)) continue;
+      if (title && !hasAllTokens(item?.title, title)) continue;
+      const url = item?.album?.cover_xl || item?.album?.cover_big || "";
+      if (url) return url;
+    }
+  } catch {}
+  return "";
+}
+
+async function deezerAlbumCover(term, proxy, artists, names) {
+  if (!proxy) return "";
+  try {
+    const j = await fetchJson(
+      `https://api.deezer.com/search/album?limit=15&q=${encodeURIComponent(term)}`,
+      proxy,
+      8000
+    );
+    for (const item of j?.data || []) {
+      if (!artistMatches(item?.artist?.name, artists)) continue;
+      if (!albumTextMatches(item?.title, names)) continue;
+      const url = item.cover_xl || item.cover_big || "";
+      if (url) return url;
+    }
+  } catch {}
+  return "";
 }
 
 async function resolveCover(track, proxy) {
   if (track.coverUrl) return track;
   const title = track.title || "";
-  
-  
-  // Разделители исполнителей бывают разные: «,», « и », «&», «feat.», «x».
-  // Deezer не находит альбом по строке с несколькими исполнителями — берём первого.
-  const artist = (track.artist || "").split(/\s*(?:,| и | & | feat\. | feat | x | X )\s*/)[0].trim();
-  if (!artist && !title) return track;
+  const album = track.album || "";
+  const artists = (track.artist || "")
+    .split(/\s*(?:,| и | & | feat\. | feat | x | X )\s*/)
+    .map((a) => a.trim())
+    .filter(Boolean);
+  const lead = artists[0] || "";
+  if (!lead && !title) return track;
 
-  const key = `${artist}|${track.album || ""}|${title}`;
+  const key = `${lead}|${album}|${title}`;
   if (itunesCoverCache.has(key)) {
-    const url = itunesCoverCache.get(key);
-    if (url) return { ...track, coverUrl: url };
-    return track; 
+    const cached = itunesCoverCache.get(key);
+    return cached ? { ...track, coverUrl: cached } : track;
   }
 
-  
-  
+  const names = [album, title].filter(Boolean);
   const terms = [];
-  if (artist && track.album) terms.push(`${artist} ${track.album}`);
-  if (artist && title) terms.push(`${artist} ${title}`);
+  if (lead && album) terms.push(`${lead} ${album}`);
+  if (lead && title) terms.push(`${lead} ${title}`);
 
   for (const term of terms) {
     try {
       const j = await fetchJson(
-        `https://itunes.apple.com/search?media=music&entity=album&limit=1&term=${encodeURIComponent(term)}`,
+        `https://itunes.apple.com/search?media=music&entity=album&limit=15&term=${encodeURIComponent(term)}`,
         proxy || null,
         8000
       );
-      const url = j?.results?.[0]?.artworkUrl100 || "";
-      if (url) {
-        const big = url.replace(/\/\d+x\d+bb\.jpg$/, "/600x600bb.jpg");
-        itunesCoverCache.set(key, big);
-        console.log(`[cover] itunes: ${term.slice(0, 40)}`);
-        return { ...track, coverUrl: big };
+      for (const r of j?.results || []) {
+        if (!artistMatches(r.artistName, artists)) continue;
+        if (!albumTextMatches(r.collectionName, names)) continue;
+        const url = itunesArtwork(r);
+        if (!url) continue;
+        itunesCoverCache.set(key, url);
+        console.log(`[cover] itunes album: ${r.artistName} — ${r.collectionName}`);
+        return { ...track, coverUrl: url };
       }
     } catch (e) {
       console.log(`[cover] itunes failed: ${e.message}`);
-      break; 
+      break;
     }
   }
 
-  
-  for (const term of terms) {
-    const url = await deezerCover(term, proxy);
+  if (title) {
+    const term = `${lead} ${title}`.trim();
+    const url = await deezerTrackCover(term, proxy, artists, title);
     if (url) {
       itunesCoverCache.set(key, url);
-      console.log(`[cover] deezer: ${term.slice(0, 40)}`);
+      console.log(`[cover] deezer track: ${term.slice(0, 40)}`);
       return { ...track, coverUrl: url };
     }
   }
 
-  itunesCoverCache.set(key, ""); 
+  for (const term of terms) {
+    const url = await deezerAlbumCover(term, proxy, artists, names);
+    if (url) {
+      itunesCoverCache.set(key, url);
+      console.log(`[cover] deezer album: ${term.slice(0, 40)}`);
+      return { ...track, coverUrl: url };
+    }
+  }
+
+  if (title) {
+    try {
+      const term = `${lead} ${title}`.trim();
+      const j = await fetchJson(
+        `https://itunes.apple.com/search?media=music&entity=song&limit=15&term=${encodeURIComponent(term)}`,
+        proxy || null,
+        8000
+      );
+      for (const r of j?.results || []) {
+        if (!artistMatches(r.artistName, artists)) continue;
+        if (!hasAllTokens(r.trackName, title)) continue;
+        const url = itunesArtwork(r);
+        if (!url) continue;
+        itunesCoverCache.set(key, url);
+        console.log(`[cover] itunes song: ${r.artistName} — ${r.trackName}`);
+        return { ...track, coverUrl: url };
+      }
+    } catch {}
+  }
+
+  itunesCoverCache.set(key, "");
   return track;
 }
 
