@@ -78,6 +78,12 @@ const DEDUP_OPTIONS = [
 
 
 const SettingsContent = () => {
+	if (typeof backend === 'undefined') {
+		return (
+			<Field label="Бэкенд не загрузился" description="Перезапусти Steam. Если не поможет — переустанови плагин (замени .star в millennium\plugins)." />
+		);
+	}
+
 	const [statsfm, setStatsfm] = usePluginConfig<string>('statsfm_username');
 	const [listenbrainz, setListenbrainz] = usePluginConfig<string>('listenbrainz_username');
 
