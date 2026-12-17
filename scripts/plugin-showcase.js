@@ -8,11 +8,8 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-
-
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TOKENS_FILE = path.join(ROOT, "tokens.json");
-
 
 let CACHE_ROOT = path.join(ROOT, "cache");
 let CACHE_DIR = path.join(CACHE_ROOT, "cards");
@@ -38,7 +35,6 @@ function canUseDir(dir) {
   }
 }
 
-
 function applyCacheConfig() {
   const cfg = readJsonQuiet(path.join(os.tmpdir(), "snp-config.json")) || {};
   if (cfg.tokens_path) process.env.SNP_TOKENS_FILE = cfg.tokens_path;
@@ -55,7 +51,6 @@ function applyCacheConfig() {
   SIZE_FILE = path.join(desired, "plugin-size.json");
   process.env.SNP_CACHE_DIR = desired;
 }
-
 
 const DAEMON_MODE = process.argv[2] === "daemon";
 
@@ -79,7 +74,6 @@ function parseArgs(argv) {
   return out;
 }
 
-
 function writeFileAtomic(file, data) {
   const tmp = `${file}.tmp`;
   try {
@@ -93,7 +87,6 @@ function writeFileAtomic(file, data) {
 }
 
 function writeState(patch) {
-  
   
   const state = { ...patch, ts: new Date().toISOString() };
   try {
@@ -123,7 +116,6 @@ function dirStats(dir) {
   return { files, bytes };
 }
 
-
 function writeSize() {
   try {
     fs.mkdirSync(CACHE_ROOT, { recursive: true });
@@ -137,8 +129,6 @@ function writeSize() {
   }
 }
 
-
-
 function readConfig() {
   try {
     return JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8"));
@@ -148,7 +138,6 @@ function readConfig() {
 }
 
 async function fetchJson(url, proxy, timeoutMs = 10000) {
-  
   
   if (proxy && /^socks5:/i.test(proxy)) {
     const https = await import("node:https");
@@ -212,7 +201,6 @@ let lastAutoTs = 0;
 let lastTrack = null; 
 let idleCleanupDone = false; 
 
-
 const PAUSE_MAX_AGE_MS = 30 * 60 * 1000;
 
 function loadLastTrack() {
@@ -233,16 +221,6 @@ function saveLastTrack(track) {
     fs.writeFileSync(LASTTRACK_FILE, JSON.stringify(track));
   } catch {}
 }
-
-
-function lastTrackAge() {
-  try {
-    return Date.now() - fs.statSync(LASTTRACK_FILE).mtimeMs;
-  } catch {
-    return Infinity;
-  }
-}
-
 
 const PROXY_PORTS = [10809, "socks5://127.0.0.1:10808", 7890, 7897, 1080, 2080, 8889];
 const SOCKS_PORT = 10808; 
@@ -306,7 +284,6 @@ async function detectProxy() {
   return "";
 }
 
-
 async function withProxyFallback(fn, proxy) {
   try {
     return await fn(null);
@@ -320,7 +297,6 @@ async function withProxyFallback(fn, proxy) {
   }
 }
 
-
 async function withProxyFirst(fn, proxy) {
   if (proxy) {
     try {
@@ -329,7 +305,6 @@ async function withProxyFirst(fn, proxy) {
   }
   return fn(null);
 }
-
 
 const LB_RETRY_AFTER = 5 * 60 * 1000;
 
@@ -353,7 +328,6 @@ function lbMarkBlocked() {
   return wait;
 }
 
-
 async function clearShowcaseIfIdle(cfg, idleKnown) {
   const sc = cfg.showcase || {};
   if (!sc.enabled || idleCleanupDone || !idleKnown) return;
@@ -366,9 +340,7 @@ async function clearShowcaseIfIdle(cfg, idleKnown) {
   }
 }
 
-
 const itunesCoverCache = new Map();
-
 
 function normText(value) {
   return String(value || "")
@@ -571,7 +543,6 @@ async function pollOnce() {
   loadLastTrack();
   const cfg = readConfig();  
   
-  
   if (!cfg) return;
   applyStatusLanguage(cfg.language);
   const proxy = await detectProxy();
@@ -586,14 +557,6 @@ async function pollOnce() {
       lastPollError = `stats.fm: ${e.message}`;
     }
   }
-  
-  
-  
-  
-  
-  
-  
-  
   
   if (cfg.listenbrainz_username && lbAvailable() && !(track && track.playing)) {
     try {
@@ -642,30 +605,15 @@ async function pollOnce() {
     }
     lastTrack = track;
   }
-
   
-  
-  let display = track;
-  if (!display && idleKnown && lastTrack) {
-    display = { ...lastTrack, playing: false };
-  }
-  
-  
-  
-  if (!display && lbUnavailable() && lastTrack) {
-    display = { ...lastTrack, playing: false };
-    idleKnown = false; 
-  }
+  let display = track && track.playing ? track : null;
   if (!display) {
     writeNowPlaying({ ok: false, error: idleKnown ? "nothing playing" : (lastPollError || "nothing playing") });
-    
     
     if (idleKnown) await applyStatus(null, cfg.status_enabled !== false);
     await clearShowcaseIfIdle(cfg, idleKnown);
     return;
   }
-
-  
   
   if (display && !display.coverUrl) {
     display = await resolveCover(display, proxy);
@@ -675,16 +623,7 @@ async function pollOnce() {
   await applyStatus(display, cfg.status_enabled !== false);
 
   const sc = cfg.showcase || {};
-  if (!display.playing) {
-    
-    lastAutoKey = "";
-    lastAutoTs = 0;
-    if (lastTrackAge() <= PAUSE_MAX_AGE_MS) return;
-    await clearShowcaseIfIdle(cfg, idleKnown);
-    return;
-  }
   idleCleanupDone = false;
-
   
   if (sc.enabled) {
     const dedup = sc.dedup === "track" ? "track" : "album";
@@ -720,8 +659,6 @@ async function withSteam(fn) {
     return await fn(mod.community);
   } finally {
     
-    
-    
     if (!DAEMON_MODE) {
       try {
         mod.client.logOff();
@@ -729,7 +666,6 @@ async function withSteam(fn) {
     }
   }
 }
-
 
 let sessionMod = null;
 let sessionPromise = null;
@@ -740,9 +676,6 @@ async function ensureSession() {
     sessionPromise = (async () => {
       const mod = await import("../src/steam.js");
       await mod.login();
-
-      
-      
       
       try {
         const agent = new https.Agent({ keepAlive: false, maxCachedSessions: 0 });
@@ -764,7 +697,6 @@ async function ensureSession() {
 
       sessionMod = mod;
       
-      
       try {
         mod.client.on("playingState", (blocked, appid) => {
           console.log(`[steam] playingState blocked=${blocked} appid=${appid}`);
@@ -778,7 +710,6 @@ async function ensureSession() {
   }
   return sessionPromise;
 }
-
 
 const STATUS_TEMPLATES = {
   ru: "Слушаю {title} • {artist}",
@@ -835,7 +766,6 @@ async function applyStatus(track, enabled = true) {
     if (!text) return;
     const now = Date.now();
     
-    
     if (text === lastStatusText && now - lastStatusAt < 60000) return;
     mod.setNowPlayingText(text);
     lastStatusText = text;
@@ -857,11 +787,8 @@ async function applyShowcaseEnv(a) {
   if (a.slot !== undefined) process.env.SHOWCASE_SLOT = String(a.slot);
   if (a.dedup) process.env.SHOWCASE_DEDUP = String(a.dedup);
   
-  
-  
   process.env.SNP_PROXY = await detectProxy();
 }
-
 
 async function withTlsRetry(fn, attempts = 3) {
   for (let i = 0; ; i++) {
@@ -879,7 +806,6 @@ async function withTlsRetry(fn, attempts = 3) {
     }
   }
 }
-
 
 let artworkChain = Promise.resolve();
 function artworkOp(fn) {
@@ -908,8 +834,6 @@ async function cmdUploadNow(a) {
   const type = parseInt(p.type || "22", 10) === 13 ? 13 : 22;
   const slot = parseInt(p.slot || "0", 10) || 0;
   const dedup = p.dedup === "track" ? "track" : "album";
-
-  
   
   applyCacheConfig();
 
@@ -941,7 +865,6 @@ async function cmdUploadNow(a) {
   console.log(JSON.stringify(result));
   writeState({ action: "upload", ok: true, error: null, ...result, key: albumKey, title, artist });
   
-  
   writeSize();
   return result;
 }
@@ -969,8 +892,6 @@ async function cmdCleanupNow() {
 }
 
 const cmdCleanup = () => artworkOp(() => cmdCleanupNow());
-
-
 
 const CMD_FILE = path.join(os.tmpdir(), "snp-cmd.json");
 const PID_FILE = path.join(os.tmpdir(), "snp-daemon.pid");
@@ -1078,8 +999,6 @@ function setupDaemonLog() {
 async function startDaemon() {
   setupDaemonLog();
   applyCacheConfig();
-
-  
   
   process.on("uncaughtException", (e) => {
     console.log(`[daemon] uncaught: ${e.message}`);
@@ -1087,7 +1006,6 @@ async function startDaemon() {
   process.on("unhandledRejection", (e) => {
     console.log(`[daemon] unhandled: ${String(e)}`);
   });
-
   
   try {
     const pid = parseInt(fs.readFileSync(PID_FILE, "utf8"), 10);
@@ -1111,10 +1029,6 @@ async function startDaemon() {
   };
   beat();
   setInterval(beat, 5000);
-
-  
-  
-  
   
   const buildId = readBuildId();
   if (buildId) {
@@ -1122,7 +1036,6 @@ async function startDaemon() {
       const current = readBuildId();
       if (!current || current === buildId) return;
       console.log("[daemon] build changed, restarting");
-      
       
       setTimeout(() => {
         try {
@@ -1147,8 +1060,6 @@ async function startDaemon() {
       }, 700);
     }, 5000);
   }
-
-  
   
   let polling = false;
   const runPoll = () => {
@@ -1168,7 +1079,6 @@ async function startDaemon() {
 
   setInterval(async () => {
     if (busy) return;
-    
     
     const c = readCommand();
     if (c && c.id && c.id !== lastId) {
@@ -1193,10 +1103,6 @@ async function startDaemon() {
       } catch {}
       process.exit(0);
     }
-    
-    
-    
-    
     
     const pluginBeat = readNum(PLUGIN_BEAT_FILE);
     if (pluginBeat && Date.now() - pluginBeat > 10 * 60 * 1000) {
