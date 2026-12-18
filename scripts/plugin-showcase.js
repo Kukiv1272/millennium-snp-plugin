@@ -612,6 +612,8 @@ async function pollOnce() {
     
     if (idleKnown) await applyStatus(null, cfg.status_enabled !== false);
     await clearShowcaseIfIdle(cfg, idleKnown);
+    lastAutoKey = "";
+    lastAutoTs = 0;
     return;
   }
   
