@@ -9,7 +9,6 @@ import { spawn, execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const TOKENS_FILE = path.join(ROOT, "tokens.json");
 
 let CACHE_ROOT = path.join(ROOT, "cache");
 let CACHE_DIR = path.join(CACHE_ROOT, "cards");
@@ -198,29 +197,7 @@ function writeNowPlaying(data) {
 let lastPollError = "";
 let lastAutoKey = "";
 let lastAutoTs = 0;
-let lastTrack = null; 
 let idleCleanupDone = false; 
-
-const PAUSE_MAX_AGE_MS = 30 * 60 * 1000;
-
-function loadLastTrack() {
-  if (lastTrack) return;
-  const data = readJsonQuiet(LASTTRACK_FILE);
-  if (!data || !data.title) return;
-  try {
-    const age = Date.now() - fs.statSync(LASTTRACK_FILE).mtimeMs;
-    if (age > PAUSE_MAX_AGE_MS) return;
-  } catch {
-    return;
-  }
-  lastTrack = data;
-}
-
-function saveLastTrack(track) {
-  try {
-    fs.writeFileSync(LASTTRACK_FILE, JSON.stringify(track));
-  } catch {}
-}
 
 const PROXY_PORTS = [10809, "socks5://127.0.0.1:10808", 7890, 7897, 1080, 2080, 8889];
 const SOCKS_PORT = 10808; 
@@ -297,27 +274,11 @@ async function withProxyFallback(fn, proxy) {
   }
 }
 
-async function withProxyFirst(fn, proxy) {
-  if (proxy) {
-    try {
-      return await fn(proxy);
-    } catch {}
-  }
-  return fn(null);
-}
-
-const LB_RETRY_AFTER = 5 * 60 * 1000;
-
 let lbBlockedUntil = 0;
 let lbRetryStep = 0;
-let lbTested = false; 
 
 function lbAvailable() {
   return Date.now() >= lbBlockedUntil;
-}
-
-function lbUnavailable() {
-  return !lbTested || !lbAvailable();
 }
 
 function lbMarkBlocked() {
@@ -341,6 +302,14 @@ async function clearShowcaseIfIdle(cfg, idleKnown) {
 }
 
 const itunesCoverCache = new Map();
+const COVER_CACHE_MAX = 500;
+
+function coverCacheSet(key, value) {
+  if (itunesCoverCache.size >= COVER_CACHE_MAX && !itunesCoverCache.has(key)) {
+    itunesCoverCache.delete(itunesCoverCache.keys().next().value);
+  }
+  itunesCoverCache.set(key, value);
+}
 
 function normText(value) {
   return String(value || "")
@@ -468,7 +437,7 @@ async function resolveCover(track, proxy) {
 
   const yandex = await yandexCover(terms, artists, names, title);
   if (yandex) {
-    itunesCoverCache.set(key, yandex);
+    coverCacheSet(key, yandex);
     console.log(`[cover] yandex: ${lead} — ${album || title}`);
     return { ...track, coverUrl: yandex };
   }
@@ -485,7 +454,7 @@ async function resolveCover(track, proxy) {
         if (!albumTextMatches(r.collectionName, names)) continue;
         const url = itunesArtwork(r);
         if (!url) continue;
-        itunesCoverCache.set(key, url);
+        coverCacheSet(key, url);
         console.log(`[cover] itunes album: ${r.artistName} — ${r.collectionName}`);
         return { ...track, coverUrl: url };
       }
@@ -499,7 +468,7 @@ async function resolveCover(track, proxy) {
     const term = `${lead} ${title}`.trim();
     const url = await deezerTrackCover(term, proxy, artists, title);
     if (url) {
-      itunesCoverCache.set(key, url);
+      coverCacheSet(key, url);
       console.log(`[cover] deezer track: ${term.slice(0, 40)}`);
       return { ...track, coverUrl: url };
     }
@@ -508,7 +477,7 @@ async function resolveCover(track, proxy) {
   for (const term of terms) {
     const url = await deezerAlbumCover(term, proxy, artists, names);
     if (url) {
-      itunesCoverCache.set(key, url);
+      coverCacheSet(key, url);
       console.log(`[cover] deezer album: ${term.slice(0, 40)}`);
       return { ...track, coverUrl: url };
     }
@@ -527,20 +496,19 @@ async function resolveCover(track, proxy) {
         if (!hasAllTokens(r.trackName, title)) continue;
         const url = itunesArtwork(r);
         if (!url) continue;
-        itunesCoverCache.set(key, url);
+        coverCacheSet(key, url);
         console.log(`[cover] itunes song: ${r.artistName} — ${r.trackName}`);
         return { ...track, coverUrl: url };
       }
     } catch {}
   }
 
-  itunesCoverCache.set(key, "");
+  coverCacheSet(key, "");
   return track;
 }
 
 async function pollOnce() {
   applyCacheConfig();
-  loadLastTrack();
   const cfg = readConfig();  
   
   if (!cfg) return;
@@ -579,7 +547,6 @@ async function pollOnce() {
         }
       }
       if (lastErr) throw lastErr;
-      lbTested = true;
       if (lb && (lb.playing || !track)) track = lb;
       if (lb) {
         lastPollError = "";
@@ -590,7 +557,6 @@ async function pollOnce() {
       }
     } catch (e) {
       
-      lbTested = true;
       if (/timeout|aborted|ECONN|ETIMEDOUT|EHOSTUNREACH|ECONNRESET|JSON/i.test(String(e?.message))) {
         const wait = lbMarkBlocked();
         console.log(`[daemon] ListenBrainz unavailable (${e.message}), retry in ${Math.round(wait / 60000)} min`);
@@ -598,12 +564,6 @@ async function pollOnce() {
         lastPollError = `ListenBrainz: ${e.message}`;
       }
     }
-  }
-  if (track && track.playing) {
-    if (!lastTrack || lastTrack.title !== track.title || lastTrack.artist !== track.artist) {
-      saveLastTrack(track);
-    }
-    lastTrack = track;
   }
   
   let display = track && track.playing ? track : null;
@@ -617,7 +577,7 @@ async function pollOnce() {
     return;
   }
   
-  if (display && !display.coverUrl) {
+  if (display && (!display.coverUrl || /weserv\.nl|coverartarchive|archive\.org/.test(display.coverUrl))) {
     display = await resolveCover(display, proxy);
   }
 
@@ -902,7 +862,6 @@ const QUIT_FILE = path.join(os.tmpdir(), "snp-daemon.quit");
 const PLUGIN_BEAT_FILE = path.join(os.tmpdir(), "snp-plugin.beat");
 const CONFIG_FILE = path.join(os.tmpdir(), "snp-config.json");
 const NOWPLAYING_FILE = path.join(os.tmpdir(), "snp-nowplaying.json");
-const LASTTRACK_FILE = path.join(os.tmpdir(), "snp-lasttrack.json");
 
 function readNum(file) {
   try {
