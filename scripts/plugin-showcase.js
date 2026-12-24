@@ -350,7 +350,7 @@ function itunesArtwork(result) {
   return url.replace(/\/\d+x\d+bb\.jpg$/, "/600x600bb.jpg");
 }
 
-async function deezerTrackCover(term, proxy, artists, title) {
+async function deezerTrackCover(term, proxy, artists, titles) {
   if (!proxy) return "";
   try {
     const j = await fetchJson(
@@ -360,7 +360,7 @@ async function deezerTrackCover(term, proxy, artists, title) {
     );
     for (const item of j?.data || []) {
       if (!artistMatches(item?.artist?.name, artists)) continue;
-      if (title && !hasAllTokens(item?.title, title)) continue;
+      if (titles.length && !titles.some((v) => hasAllTokens(item?.title, v))) continue;
       const url = item?.album?.cover_xl || item?.album?.cover_big || "";
       if (url) return url;
     }
@@ -386,7 +386,37 @@ async function deezerAlbumCover(term, proxy, artists, names) {
   return "";
 }
 
-async function yandexCover(terms, artists, names, title) {
+function titleVariants(title, artists) {
+  const out = [];
+  const push = (s) => {
+    const v = String(s || "")
+      .replace(/[\(（\[「].*?[\)）\]」]/g, " ")
+      .replace(/^[\s\-–—:\/]+|[\s\-–—:\/]+$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!v) return;
+    const n = normText(v);
+    if (!n) return;
+    if (out.some((o) => normText(o) === n)) return;
+    out.push(v);
+  };
+  const base = [title];
+  for (const a of artists) {
+    if (title.length > a.length && title.slice(0, a.length).toLowerCase() === a.toLowerCase()) {
+      const rest = title.slice(a.length).replace(/^[\s\-–—:\/]+/, "");
+      if (rest) base.push(rest);
+    }
+  }
+  const expanded = [];
+  for (const p of base) {
+    expanded.push(p);
+    if (p.includes("/")) for (const seg of p.split("/")) expanded.push(seg);
+  }
+  for (const p of expanded) push(p);
+  return out.slice(0, 6);
+}
+
+async function yandexCover(terms, artists, names, titles) {
   for (const term of terms) {
     try {
       const j = await fetchJson(
@@ -400,7 +430,7 @@ async function yandexCover(terms, artists, names, title) {
         const album = (item?.albums || [])[0] || {};
         const trackName = item?.title || "";
         const albumName = album.title || "";
-        if (title && !(hasAllTokens(trackName, title) || albumTextMatches(albumName, names))) continue;
+        if (titles.length && !(titles.some((v) => hasAllTokens(trackName, v)) || albumTextMatches(albumName, names))) continue;
         const raw = album.coverUri || item?.coverUri || "";
         if (!raw) continue;
         return `https://${raw.replace("%%", "1000x1000")}`;
@@ -430,19 +460,23 @@ async function resolveCover(track, proxy) {
     return cached ? { ...track, coverUrl: cached } : track;
   }
 
-  const names = [album, title].filter(Boolean);
+  const variants = titleVariants(title, artists);
+  const titles = variants.length ? variants : [title].filter(Boolean);
+  const names = [album, ...titles].filter(Boolean);
   const terms = [];
   if (lead && album) terms.push(`${lead} ${album}`);
-  if (lead && title) terms.push(`${lead} ${title}`);
+  for (const v of titles) if (lead) terms.push(`${lead} ${v}`);
+  if (!lead && title) terms.push(title);
+  const uniqTerms = [...new Set(terms)].slice(0, 8);
 
-  const yandex = await yandexCover(terms, artists, names, title);
+  const yandex = await yandexCover(uniqTerms, artists, names, titles);
   if (yandex) {
     coverCacheSet(key, yandex);
     console.log(`[cover] yandex: ${lead} — ${album || title}`);
     return { ...track, coverUrl: yandex };
   }
 
-  for (const term of terms) {
+  for (const term of uniqTerms) {
     try {
       const j = await fetchJson(
         `https://itunes.apple.com/search?media=music&entity=album&limit=15&term=${encodeURIComponent(term)}`,
@@ -464,9 +498,9 @@ async function resolveCover(track, proxy) {
     }
   }
 
-  if (title) {
-    const term = `${lead} ${title}`.trim();
-    const url = await deezerTrackCover(term, proxy, artists, title);
+  for (const v of titles) {
+    const term = `${lead} ${v}`.trim();
+    const url = await deezerTrackCover(term, proxy, artists, [v]);
     if (url) {
       coverCacheSet(key, url);
       console.log(`[cover] deezer track: ${term.slice(0, 40)}`);
@@ -474,7 +508,7 @@ async function resolveCover(track, proxy) {
     }
   }
 
-  for (const term of terms) {
+  for (const term of uniqTerms) {
     const url = await deezerAlbumCover(term, proxy, artists, names);
     if (url) {
       coverCacheSet(key, url);
@@ -483,9 +517,9 @@ async function resolveCover(track, proxy) {
     }
   }
 
-  if (title) {
+  for (const v of titles) {
     try {
-      const term = `${lead} ${title}`.trim();
+      const term = `${lead} ${v}`.trim();
       const j = await fetchJson(
         `https://itunes.apple.com/search?media=music&entity=song&limit=15&term=${encodeURIComponent(term)}`,
         proxy || null,
@@ -493,7 +527,7 @@ async function resolveCover(track, proxy) {
       );
       for (const r of j?.results || []) {
         if (!artistMatches(r.artistName, artists)) continue;
-        if (!hasAllTokens(r.trackName, title)) continue;
+        if (!hasAllTokens(r.trackName, v)) continue;
         const url = itunesArtwork(r);
         if (!url) continue;
         coverCacheSet(key, url);
