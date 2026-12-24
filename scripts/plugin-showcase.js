@@ -5,7 +5,7 @@ import os from "node:os";
 import net from "node:net";
 import https from "node:https";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -998,6 +998,17 @@ function setupDaemonLog() {
   console.warn = write;
 }
 
+let steamCheck = { at: 0, running: false };
+function steamIsRunning() {
+  if (Date.now() - steamCheck.at < 30000) return Promise.resolve(steamCheck.running);
+  return new Promise((resolve) => {
+    execFile("tasklist.exe", ["/FI", "IMAGENAME eq steam.exe", "/NH"], { windowsHide: true }, (err, out) => {
+      steamCheck = { at: Date.now(), running: !err && /steam\.exe/i.test(out) };
+      resolve(steamCheck.running);
+    });
+  });
+}
+
 async function startDaemon() {
   setupDaemonLog();
   applyCacheConfig();
@@ -1076,6 +1087,7 @@ async function startDaemon() {
   setInterval(runPoll, 15000);
   runPoll();
 
+  let lastStaleBeatLog = 0;
   let lastId = readCommand()?.id || "";
   let busy = false;
 
@@ -1108,6 +1120,14 @@ async function startDaemon() {
     
     const pluginBeat = readNum(PLUGIN_BEAT_FILE);
     if (pluginBeat && Date.now() - pluginBeat > 10 * 60 * 1000) {
+      if (await steamIsRunning()) {
+        const now = Date.now();
+        if (!lastStaleBeatLog || now - lastStaleBeatLog > 60000) {
+          lastStaleBeatLog = now;
+          console.log("[daemon] plugin beat stale but Steam still running, continuing");
+        }
+        return;
+      }
       const cfg = readConfig() || {};
       try {
         if (sessionMod) sessionMod.clearNowPlaying();
