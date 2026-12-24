@@ -315,7 +315,7 @@ function normText(value) {
   return String(value || "")
     .toLowerCase()
     .replace(/ё/g, "е")
-    .replace(/[^0-9a-zа-я\uac00-\ud7af\u3130-\u318f\u3041-\u3096\u30a1-\u30fa\u30fc\u4e00-\u9fff]+/g, " ")
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
     .trim();
 }
 
