@@ -384,10 +384,30 @@ export async function login() {
   await logOnWithRefreshToken(token);
 }
 
+// Steam серверно обрезает game_extra_info по БАЙТАМ (~64), не глядя на границы
+// UTF-8-символов: кириллица по 2 байта, «•» — 3. Длинный статус режется
+// посреди символа, и Steam показывает ромб вместо имени. Режем сами по границе
+// символа с запасом, чтобы до серверной обрезки строка не доходила.
+const STATUS_MAX_BYTES = 60;
+const statusEncoder = new TextEncoder();
+function clampStatusBytes(text) {
+  if (statusEncoder.encode(text).length <= STATUS_MAX_BYTES) return text;
+  let out = "";
+  let bytes = 0;
+  for (const ch of text) {
+    const size = statusEncoder.encode(ch).length;
+    if (bytes + size > STATUS_MAX_BYTES) break;
+    out += ch;
+    bytes += size;
+  }
+  return out.trimEnd();
+}
+
 export function setNowPlayingText(text) {
   try {
-    console.log(`[steam] ${t("setting_status", { text })}`);
-    client.gamesPlayed(text);
+    const finalText = clampStatusBytes(String(text || ""));
+    console.log(`[steam] ${t("setting_status", { text: finalText })}`);
+    client.gamesPlayed(finalText);
   } catch (e) {
     console.error(`[steam] ${t("gamesplayed_failed", { message: e.message })}`);
   }
