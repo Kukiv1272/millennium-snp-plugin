@@ -69,8 +69,8 @@ export async function uploadShowcaseArtwork(community, buffer) {
   } else if (config.showcase.stretch === "vertical") {
     
     
-    data.image_width = "1";
-    data.image_height = "999999";
+    data.image_width = String(config.showcase.width);
+    data.image_height = String(config.showcase.height);
   } else {
     data.image_width = String(config.showcase.width);
     data.image_height = String(config.showcase.height);

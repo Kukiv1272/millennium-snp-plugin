@@ -836,7 +836,13 @@ async function cmdUploadNow(a) {
   const { getCard } = await import("../src/card.js");
   const showcase = await import("../src/showcase.js");
 
-  const albumKey = dedup === "album" ? `album:${artist}|${album || title}` : `track:${artist}|${title}`;
+  const { CARD_VERSION } = await import("../src/card.js");
+  const { config } = await import("../src/config.js");
+  const scope =
+    dedup === "album"
+      ? `${artist}||${album || title}`
+      : `${artist}||${album || title}||${title}`;
+  const albumKey = `${scope}||${coverUrl || ""}||${CARD_VERSION}|stretch=${config.showcase.stretch}`.toLowerCase();
 
   const result = await withTlsRetry(() =>
     withSteam(async (community) => {

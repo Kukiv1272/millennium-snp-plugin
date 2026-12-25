@@ -442,6 +442,10 @@ local function do_extract_and_launch()
         local steam_file = steamjs .. "\\src\\steam.js"
         local build = tostring(#(read_all(script_path) or "")) .. ":" .. mtime(script_path)
             .. ":" .. tostring(#(read_all(steam_file) or "")) .. ":" .. mtime(steam_file)
+        for _, name in ipairs({ "showcase.js", "card.js", "covers.js", "sources.js" }) do
+            local f = steamjs .. "\\src\\" .. name
+            build = build .. ":" .. name .. tostring(#(read_all(f) or "")) .. ":" .. mtime(f)
+        end
         write_all(TEMP .. "\\snp-build.txt", build)
     else
         os.remove(TEMP .. "\\snp-paths.json")
